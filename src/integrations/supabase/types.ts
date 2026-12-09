@@ -23,6 +23,7 @@ export type Database = {
           refresh_token: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           company_file_id?: string | null
           created_at?: string
@@ -47,19 +48,20 @@ export type Database = {
           id: string
           locked: boolean
           name: string
-          payload: Json
+          payload: NonNullable<Json>
           period_end: string | null
           period_start: string | null
           reversal_of_run_id: string | null
           status: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id: string
           locked?: boolean
           name?: string
-          payload: Json
+          payload: NonNullable<Json>
           period_end?: string | null
           period_start?: string | null
           reversal_of_run_id?: string | null
@@ -71,7 +73,7 @@ export type Database = {
           id?: string
           locked?: boolean
           name?: string
-          payload?: Json
+          payload?: NonNullable<Json>
           period_end?: string | null
           period_start?: string | null
           reversal_of_run_id?: string | null
