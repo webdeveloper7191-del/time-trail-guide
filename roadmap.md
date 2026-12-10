@@ -1,5 +1,7 @@
 # Roadmap
 
+- [x] Study Employment Hero Payroll & Finance resources: add year-end/external STP reconciliation, consolidated tax review, dated finalisation evidence with change detection and separate leave-loading liability estimates (39 payroll tests and preview saving, exports and narrow layout verified). Comparison in docs/Payroll-vs-EmploymentHero.md; direct sending/payment remain blocked below.
+
 - [x] Design roster and scheduling settings: 13 policy screens, business/location scope, saved browser drafts and navigation; live scheduling rules unchanged (5 tests and browser save/reload, location isolation, publishing controls and narrow layout verified).
 
 - [x] Performance: retain self/manager evidence, propagate save failures, freeze cycle configuration and weighted rating scales, enforce per-survey scorecard privacy (manager retry and retained draft verified in browser)

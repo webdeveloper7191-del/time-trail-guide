@@ -29,6 +29,8 @@ import { financialYearOf, todayIso } from '@/lib/payroll/statutoryRates';
 import { Link } from 'react-router-dom';
 import { Settings2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { useSearchParams } from 'react-router-dom';
+import { EofyReviewPanel } from '@/components/payroll/EofyReviewPanel';
 
 const currency = (n: number) => `$${n.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -57,7 +59,9 @@ export default function PayrollHub() {
   );
 
   usePayrollCompliance();
-  const [tab, setTab] = useState('runs');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = searchParams.get('tab') || 'runs';
+  const setTab = (value: string) => setSearchParams((previous) => { const next = new URLSearchParams(previous); next.set('tab', value); return next; });
   const today = todayIso();
   const fy = financialYearOf(today);
   const isFinal = (r: PayRun) => r.status === 'approved' || r.status === 'posted';
@@ -131,6 +135,7 @@ export default function PayrollHub() {
               <TabsTrigger value="compliance">Compliance</TabsTrigger>
               <TabsTrigger value="super">Super</TabsTrigger>
               <TabsTrigger value="stp">Single Touch Payroll</TabsTrigger>
+              <TabsTrigger value="eofy">Year-end & tax</TabsTrigger>
               <TabsTrigger value="backpay">Back pay</TabsTrigger>
               <TabsTrigger value="approvals">Period approvals{pendingApprovals ? ` (${pendingApprovals})` : ''}</TabsTrigger>
               <TabsTrigger value="accounting">Accounting exports</TabsTrigger>
@@ -219,8 +224,12 @@ export default function PayrollHub() {
             </TabsContent>
 
             <TabsContent value="stp" className="mt-4 space-y-6">
-              <StpPayEventsPanel runs={runs} />
+              <StpPayEventsPanel runs={runs} onOpenYearEnd={() => setTab('eofy')} />
               <StpSummaryPanel runs={runs} />
+            </TabsContent>
+
+            <TabsContent value="eofy" className="mt-4">
+              <EofyReviewPanel runs={runs} onOpenTab={setTab} />
             </TabsContent>
 
             <TabsContent value="settings" className="mt-4">

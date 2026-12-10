@@ -18,6 +18,7 @@ import {
 import { useLeaveBalances } from '@/lib/payroll/leaveBalances';
 import { downloadFile } from '@/lib/payroll/accountingExport';
 import { toast } from 'sonner';
+import { payrollStore } from '@/lib/payroll/payrollStore';
 
 const currency = (n: number) => `$${n.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const hrs = (n: number) => `${n.toFixed(2)}h`;
@@ -36,7 +37,7 @@ export function PayrollReportsPanel({ runs }: Props) {
   const register = useMemo(() => buildRegister(runs, filter), [runs, filter]);
   const locations = useMemo(() => buildLocationCosts(runs, filter), [runs, filter]);
   const liabilities = useMemo(() => buildLiabilities(runs, filter), [runs, filter]);
-  const leaveLiability = useMemo(() => buildLeaveLiability(runs), [runs]);
+  const leaveLiability = buildLeaveLiability(runs, payrollStore.getSettings());
 
   const exportCsv = (rows: Record<string, string | number>[], name: string) => {
     if (!rows.length) { toast.error('Nothing to export for the current filters.'); return; }
@@ -220,7 +221,7 @@ export function PayrollReportsPanel({ runs }: Props) {
         <TabsContent value="leave" className="mt-4 space-y-3">
           <div className="flex items-center justify-between">
             <p className="text-sm text-muted-foreground">
-              Balances accrued from paid ordinary hours in approved runs, valued at the employee's current base rate.
+              Current balances at the latest approved, unreversed pay-run rate (not the date filter). Loading is a termination-policy estimate; confirm award-specific entitlements. Personal leave is excluded.
             </p>
             <Button variant="outline" size="sm" onClick={() => exportCsv(leaveLiability as never, 'leave-liability')}>
               <Download className="h-4 w-4 mr-2" />Export CSV
@@ -235,12 +236,14 @@ export function PayrollReportsPanel({ runs }: Props) {
                   <TableHead className="text-right">Personal</TableHead>
                   <TableHead className="text-right">Long service</TableHead>
                   <TableHead className="text-right">Rate</TableHead>
-                  <TableHead className="text-right">Liability</TableHead>
+                  <TableHead className="text-right">Base liability</TableHead>
+                  <TableHead className="text-right">Annual loading</TableHead>
+                  <TableHead className="text-right">Including loading</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {leaveLiability.length === 0 && (
-                  <TableRow><TableCell colSpan={6} className="py-10 text-center text-sm text-muted-foreground">Leave accrues once a pay run is approved.</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={8} className="py-10 text-center text-sm text-muted-foreground">Leave accrues once a pay run is approved.</TableCell></TableRow>
                 )}
                 {leaveLiability.map((l) => (
                   <TableRow key={l.staffId}>
@@ -248,8 +251,10 @@ export function PayrollReportsPanel({ runs }: Props) {
                     <TableCell className="text-right tabular-nums">{hrs(l.annualHours)}</TableCell>
                     <TableCell className="text-right tabular-nums">{hrs(l.personalHours)}</TableCell>
                     <TableCell className="text-right tabular-nums">{hrs(l.lslHours)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{currency(l.hourlyRate)}</TableCell>
-                    <TableCell className="text-right tabular-nums font-medium">{currency(l.liability)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{l.rateKnown ? currency(l.hourlyRate) : 'Rate unavailable'}</TableCell>
+                    <TableCell className="text-right tabular-nums">{l.rateKnown ? currency(l.liability) : 'Unavailable'}</TableCell>
+                    <TableCell className="text-right tabular-nums">{l.rateKnown ? `${currency(l.annualLoadingLiability)} (${l.loadingPct}%)` : 'Unavailable'}</TableCell>
+                    <TableCell className="text-right tabular-nums font-medium">{l.rateKnown ? currency(l.liabilityIncludingLoading) : 'Unavailable'}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

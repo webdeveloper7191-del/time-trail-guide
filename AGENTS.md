@@ -29,3 +29,5 @@
 - Development setup persists a pending journey with stable linked IDs before child writes and resumes idempotently, preventing duplicate goals, reviews or plans after partial failures.
 - Payroll statutory figures (withholding coefficients, study loan bands, super rate and contribution base, termination caps, minimum wage) are effective-dated in `statutoryRates` and selected by each run's payment date, so recalculating an old run never applies a later year's rules.
 - Super payment, STP lodgement and finalisation entries in `complianceStore` are evidence the operator records after paying or lodging elsewhere; payroll screens never claim to pay funds or transmit to the ATO.
+- Year-end reconciliation uses payment-date financial years and signed final pay-run lines; reported service figures require explicit evidence, and finalisation snapshots flag later payroll changes rather than implying ATO acceptance.
+- Leave liability uses the latest approved unreversed staff rate and separately estimates annual loading from the existing termination policy; missing rates are unavailable, not zero-valued proof of no liability.

@@ -18,6 +18,7 @@ import { downloadFile } from '@/lib/payroll/accountingExport';
 import { getPayrollOperator } from '@/lib/payroll/operator';
 import { financialYearOf, todayIso } from '@/lib/payroll/statutoryRates';
 import { PayrollStatusPill, PayrollTone, ToneIcon, formatAuDate, formatMoney } from './PayrollStatusPill';
+import { eofyFingerprint } from '@/lib/payroll/eofyReconciliation';
 
 const statusView: Record<StpEventStatus, { tone: PayrollTone; label: string }> = {
   not_ready: { tone: 'neutral', label: 'Run not approved' },
@@ -34,7 +35,7 @@ interface Row {
   status: StpEventStatus;
 }
 
-export function StpPayEventsPanel({ runs }: { runs: PayRun[] }) {
+export function StpPayEventsPanel({ runs, onOpenYearEnd }: { runs: PayRun[]; onOpenYearEnd?: () => void }) {
   usePayrollCompliance();
   const stp = payrollStore.getStpSettings();
   const today = todayIso();
@@ -88,16 +89,6 @@ export function StpPayEventsPanel({ runs }: { runs: PayRun[] }) {
       setViewing(null);
     } catch {
       toast.error('The lodgement could not be saved. Nothing was recorded.');
-    }
-  };
-
-  const toggleFinalisation = (start: string, done: boolean) => {
-    try {
-      if (done) complianceStore.clearStpFinalisation(start);
-      else complianceStore.recordStpFinalisation({ financialYearStart: start, finalisedOn: today, declaredBy: getPayrollOperator() });
-      toast.success(done ? 'Finalisation record removed.' : 'Finalisation recorded.');
-    } catch {
-      toast.error('The finalisation could not be saved.');
     }
   };
 
@@ -179,8 +170,9 @@ export function StpPayEventsPanel({ runs }: { runs: PayRun[] }) {
           <CardContent className="space-y-2">
             {years.map((y) => {
               const record = complianceStore.stpFinalisation(y.start);
+              const changed = record && record.payrollFingerprint !== eofyFingerprint(runs, y.start);
               const due = finalisationDueDate(y.start);
-              const tone: PayrollTone = record ? 'ok' : today > due ? 'action' : today > y.end ? 'attention' : 'neutral';
+              const tone: PayrollTone = changed ? 'attention' : record ? 'ok' : today > due ? 'action' : today > y.end ? 'attention' : 'neutral';
               return (
                 <div key={y.start} className="rounded-lg border p-3 flex flex-wrap items-center justify-between gap-3">
                   <div>
@@ -191,13 +183,9 @@ export function StpPayEventsPanel({ runs }: { runs: PayRun[] }) {
                   </div>
                   <div className="flex items-center gap-2">
                     <PayrollStatusPill tone={tone}>
-                      {record ? 'Finalised' : today > due ? 'Overdue' : today > y.end ? 'Due' : 'Year in progress'}
+                      {changed ? 'Review amendment' : record ? 'Evidence recorded' : today > due ? 'Overdue' : today > y.end ? 'Due' : 'Year in progress'}
                     </PayrollStatusPill>
-                    {(record || today > y.end) && (
-                      <Button variant="outline" size="sm" onClick={() => toggleFinalisation(y.start, !!record)}>
-                        {record ? 'Undo' : 'Record finalisation'}
-                      </Button>
-                    )}
+                    {onOpenYearEnd && <Button variant="outline" size="sm" onClick={onOpenYearEnd}>Open year-end review</Button>}
                   </div>
                 </div>
               );

@@ -35,16 +35,27 @@ export interface StpFinalisationRecord {
   finalisedOn: string;
   declaredBy: string;
   recordedAt: string;
+  receiptNumber?: string;
+  payrollFingerprint?: string;
+}
+
+export interface EofyReportedAmounts {
+  gross: number;
+  payg: number;
+  super: number;
+  source: string;
+  capturedAt: string;
 }
 
 interface ComplianceState {
   superPayments: Record<string, SuperPaymentRecord>;
   stpLodgements: Record<string, StpLodgementRecord>;
   stpFinalisations: Record<string, StpFinalisationRecord>;
+  eofyReported: Record<string, Record<string, EofyReportedAmounts>>;
 }
 
 const KEY = 'payroll:compliance.v1';
-const empty = (): ComplianceState => ({ superPayments: {}, stpLodgements: {}, stpFinalisations: {} });
+const empty = (): ComplianceState => ({ superPayments: {}, stpLodgements: {}, stpFinalisations: {}, eofyReported: {} });
 
 function load(): ComplianceState {
   try {
@@ -109,6 +120,16 @@ export const complianceStore = {
   },
   clearStpFinalisation(fyStart: string) {
     commit({ ...state, stpFinalisations: without(state.stpFinalisations, fyStart) });
+  },
+
+  eofyReported: (fyStart: string) => state.eofyReported[fyStart] ?? {},
+  recordEofyReported(fyStart: string, staffId: string, amounts: Omit<EofyReportedAmounts, 'capturedAt'>) {
+    if (!amounts.source.trim() || ![amounts.gross, amounts.payg, amounts.super].every((n) => Number.isFinite(n) && n >= 0)) {
+      throw new Error('Enter non-negative amounts and a sending-service source reference.');
+    }
+    commit({ ...state, eofyReported: { ...state.eofyReported, [fyStart]: {
+      ...state.eofyReported[fyStart], [staffId]: { ...amounts, source: amounts.source.trim(), capturedAt: new Date().toISOString() },
+    } } });
   },
 
   /** Test helper. */

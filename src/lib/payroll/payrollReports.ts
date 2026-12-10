@@ -8,7 +8,7 @@
  *   • Leave liability — outstanding balances valued at the employee's rate
  */
 
-import { PayRun } from '@/types/payroll';
+import { PayRun, PayrollSettings, defaultPayrollSettings } from '@/types/payroll';
 import { leaveBalanceStore } from './leaveBalances';
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -59,6 +59,12 @@ export interface LeaveLiabilityRow {
   hourlyRate: number;
   /** Annual + LSL valued at the current rate (personal leave is not a payable liability). */
   liability: number;
+  annualBaseLiability: number;
+  annualLoadingLiability: number;
+  lslLiability: number;
+  liabilityIncludingLoading: number;
+  loadingPct: number;
+  rateKnown: boolean;
 }
 
 export interface ReportFilter {
@@ -144,11 +150,17 @@ export function buildLiabilities(runs: PayRun[], f: ReportFilter = {}): Liabilit
   return Array.from(map.values()).sort((a, b) => b.paymentDate.localeCompare(a.paymentDate));
 }
 
-export function buildLeaveLiability(runs: PayRun[]): LeaveLiabilityRow[] {
+export function buildLeaveLiability(runs: PayRun[], settings: PayrollSettings = defaultPayrollSettings): LeaveLiabilityRow[] {
   const rateByStaff = new Map<string, number>();
-  runs.forEach((r) => r.lines.forEach((l) => { if (l.baseRate) rateByStaff.set(l.staffId, l.baseRate); }));
+  runs.filter((r) => (r.status === 'approved' || r.status === 'posted') && !r.reversedAt && !r.reversalOfRunId)
+    .sort((a, b) => a.paymentDate.localeCompare(b.paymentDate) || a.createdAt.localeCompare(b.createdAt))
+    .forEach((r) => r.lines.filter((l) => !l.excluded).forEach((l) => { if (l.baseRate > 0) rateByStaff.set(l.staffId, l.baseRate); }));
   return leaveBalanceStore.allBalances().map((b) => {
     const hourlyRate = rateByStaff.get(b.staffId) ?? 0;
+    const loadingPct = settings.payLeaveLoadingOnTermination ? settings.annualLeaveLoadingPct : 0;
+    const annualBaseLiability = round2(b.annual * hourlyRate);
+    const annualLoadingLiability = round2(annualBaseLiability * loadingPct / 100);
+    const lslLiability = round2(b.lsl * hourlyRate);
     return {
       staffId: b.staffId,
       staffName: b.staffName,
@@ -157,6 +169,9 @@ export function buildLeaveLiability(runs: PayRun[]): LeaveLiabilityRow[] {
       lslHours: b.lsl,
       hourlyRate,
       liability: round2((b.annual + b.lsl) * hourlyRate),
+      annualBaseLiability, annualLoadingLiability, lslLiability, loadingPct,
+      liabilityIncludingLoading: round2(annualBaseLiability + annualLoadingLiability + lslLiability),
+      rateKnown: rateByStaff.has(b.staffId),
     };
   });
 }

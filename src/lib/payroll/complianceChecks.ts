@@ -3,6 +3,7 @@ import { complianceStore } from './complianceStore';
 import { addBusinessDays, superObligationFor } from './paydaySuper';
 import { isValidAbn, stpStatusFor, finalisationDueDate } from './stpEvents';
 import { financialYearOf, ratesAreCurrent, statutoryRatesFor } from './statutoryRates';
+import { eofyFingerprint } from './eofyReconciliation';
 
 /**
  * Payroll compliance overview: one list of checks against Australian tax,
@@ -22,7 +23,7 @@ export interface ComplianceCheck {
   /** The rule the check is based on. */
   basis: string;
   /** Hub tab that resolves the check. */
-  tab?: 'runs' | 'super' | 'stp' | 'settings';
+  tab?: 'runs' | 'super' | 'stp' | 'settings' | 'eofy';
 }
 
 const money = (n: number) => `$${n.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -179,12 +180,13 @@ export function buildComplianceChecks(
   const hadRunsLastFy = finalRuns.some((r) => r.paymentDate >= previousFy.start && r.paymentDate <= previousFy.end);
   if (hadRunsLastFy) {
     const finalised = complianceStore.stpFinalisation(previousFy.start);
+    const changed = finalised && finalised.payrollFingerprint !== eofyFingerprint(runs, previousFy.start);
     const due = finalisationDueDate(previousFy.start);
     checks.push({
-      id: 'stp-finalisation', area: 'Single Touch Payroll', tab: 'stp',
-      status: finalised ? 'ok' : today > due ? 'action' : 'attention',
-      title: finalised ? `${previousFy.label} finalisation declared` : `${previousFy.label} finalisation ${today > due ? 'overdue' : 'due'}`,
-      detail: finalised ? `Declared ${finalised.finalisedOn} by ${finalised.declaredBy}.` : `Due ${due}.`,
+      id: 'stp-finalisation', area: 'Single Touch Payroll', tab: 'eofy',
+      status: changed ? 'attention' : finalised ? 'ok' : today > due ? 'action' : 'attention',
+      title: changed ? `${previousFy.label} finalisation needs amendment review` : finalised ? `${previousFy.label} finalisation evidence recorded` : `${previousFy.label} finalisation ${today > due ? 'overdue' : 'due'}`,
+      detail: changed ? 'Payroll changed since the evidence snapshot, or the older record has no snapshot. Review with your sending service.' : finalised ? `Recorded for ${finalised.finalisedOn} by ${finalised.declaredBy}.` : `Due ${due}.`,
       basis: 'STP finalisation declarations are due by 14 July.',
     });
   }
