@@ -19,6 +19,7 @@ import { payrollStore } from '@/lib/payroll/payrollStore';
 import { recalcRun } from '@/lib/payroll/payRunEngine';
 import { leaveTypesStore } from '@/lib/masterData/leaveTypesStore';
 import { toast } from 'sonner';
+import { LEAVE_LOADING_METHOD_LABELS, leaveLoadingAmount, resolveLeaveLoading } from '@/lib/payroll/leaveLoadingRules';
 
 interface Props {
   run: PayRun;
@@ -37,7 +38,9 @@ export function PayRunAdjustmentSheet({ run, line, open, onClose }: Props) {
   const [leaveTypeCode, setLeaveTypeCode] = useState(leaveTypes[0]?.code ?? 'AL');
   const [hours, setHours] = useState(7.6);
   const [rate, setRate] = useState<number | undefined>(undefined);
-  const [loading, setLoading] = useState(settings.payLeaveLoadingOnLeaveTaken);
+  const [loading, setLoading] = useState(true);
+  const [shiftworker, setShiftworker] = useState(false);
+  const [penalties, setPenalties] = useState(0);
 
   const [backLabel, setBackLabel] = useState('Back pay');
   const [backHours, setBackHours] = useState(0);
@@ -61,6 +64,16 @@ export function PayRunAdjustmentSheet({ run, line, open, onClose }: Props) {
   const [notes, setNotes] = useState('');
 
   if (!line) return null;
+
+  const rule = resolveLeaveLoading(line.awardName, settings, { shiftworker });
+  const isAnnual = leaveTypeCode === 'AL';
+  const payLoading = loading && isAnnual && rule.payOnLeaveTaken;
+  const greaterOf = rule.method === 'greater_of_loading_or_penalties';
+  const leaveBase = Number((hours * (rate ?? line.baseRate)).toFixed(2));
+  const loadingDue = payLoading
+    ? leaveLoadingAmount(leaveBase, rule.loadingPct, rule.method, greaterOf ? penalties : 0)
+    : { amount: 0, basis: 'none' as const };
+  const ruleSource = rule.source === 'award' ? rule.awardName : 'Business default (no award rule)';
 
   const existing = (run.adjustments ?? []).filter((a) => a.lineId === line.id || a.staffId === line.staffId);
 
@@ -87,7 +100,10 @@ export function PayRunAdjustmentSheet({ run, line, open, onClose }: Props) {
         leaveTypeCode,
         hours,
         rate: rate ?? line.baseRate,
-        loadingPct: loading && leaveTypeCode === 'AL' ? settings.annualLeaveLoadingPct : 0,
+        loadingPct: payLoading ? rule.loadingPct : 0,
+        loadingMethod: payLoading ? rule.method : 'none',
+        forgonePenalties: payLoading && greaterOf && penalties > 0 ? penalties : undefined,
+        shiftworker: shiftworker || undefined,
       };
     } else if (kind === 'back_pay') {
       const total = backAmount || Number((backHours * backDiff).toFixed(2));
@@ -115,6 +131,8 @@ export function PayRunAdjustmentSheet({ run, line, open, onClose }: Props) {
         label: 'Termination pay',
         rate: rate ?? line.baseRate,
         unusedAnnualLeaveHours: unusedAl,
+        unusedLeaveLoadingPct: rule.payOnTermination ? rule.loadingPct : 0,
+        shiftworker: shiftworker || undefined,
         unusedLslHours: unusedLsl,
         paymentInLieuAmount: piln,
         redundancyAmount: redundancy,
@@ -152,7 +170,12 @@ export function PayRunAdjustmentSheet({ run, line, open, onClose }: Props) {
                 <div>
                   <p className="font-medium">{a.label}</p>
                   <p className="text-xs text-muted-foreground">
-                    {a.kind === 'leave' && `${a.hours} hrs @ ${currency(a.rate ?? line.baseRate)}${a.loadingPct ? ` + ${a.loadingPct}% loading` : ''}`}
+                    {a.kind === 'leave' && `${a.hours} hrs @ ${currency(a.rate ?? line.baseRate)}${
+                      a.loadingPct
+                        ? leaveLoadingAmount((a.hours ?? 0) * (a.rate ?? line.baseRate), a.loadingPct, a.loadingMethod ?? 'loading_only', a.forgonePenalties).basis === 'penalties'
+                          ? ` + ${currency(a.forgonePenalties ?? 0)} penalties in place of ${a.loadingPct}% loading`
+                          : ` + ${a.loadingPct}% loading`
+                        : ''}`}
                     {a.kind === 'back_pay' && `${currency(a.amount ?? 0)}${a.backPayFrom ? ` · ${a.backPayFrom} → ${a.backPayTo}` : ''}`}
                     {a.kind === 'deduction' && `${currency(a.amount ?? 0)} · ${a.category?.replace('_', ' ')}`}
                     {a.kind === 'termination' && 'Unused leave, notice and ETP components'}
@@ -196,15 +219,47 @@ export function PayRunAdjustmentSheet({ run, line, open, onClose }: Props) {
               </div>
               <div className="flex items-center justify-between rounded-lg border p-3">
                 <div>
-                  <p className="text-sm font-medium">Pay {settings.annualLeaveLoadingPct}% leave loading</p>
+                  <p className="text-sm font-medium">Pay annual leave loading</p>
                   <p className="text-xs text-muted-foreground">Annual leave only.</p>
                 </div>
-                <Switch checked={loading} onCheckedChange={setLoading} disabled={leaveTypeCode !== 'AL'} />
+                <Switch checked={payLoading} onCheckedChange={setLoading} disabled={!isAnnual || !rule.payOnLeaveTaken} aria-label="Pay annual leave loading" />
               </div>
             </div>
+            {isAnnual && (
+              <div className="rounded-lg border p-3 space-y-3" data-testid="leave-loading-rule">
+                <div>
+                  <p className="text-sm font-medium">Leave loading rule: {ruleSource}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {rule.payOnLeaveTaken
+                      ? `${rule.loadingPct}% · ${LEAVE_LOADING_METHOD_LABELS[rule.method]}${shiftworker ? ' (shiftworker)' : ''}`
+                      : 'No loading is payable on leave taken under this rule.'}
+                  </p>
+                </div>
+                {rule.shiftworkerDiffers && (
+                  <div className="flex items-center justify-between gap-4">
+                    <div>
+                      <p className="text-sm">Employee is a shiftworker under the award</p>
+                      <p className="text-xs text-muted-foreground">Shiftworkers are paid under a different loading rule in this award.</p>
+                    </div>
+                    <Switch checked={shiftworker} onCheckedChange={setShiftworker} aria-label="Employee is a shiftworker" />
+                  </div>
+                )}
+                {payLoading && greaterOf && (
+                  <div className="space-y-2">
+                    <Label htmlFor="forgone-penalties">Penalties they would have earned ($)</Label>
+                    <Input id="forgone-penalties" type="number" min="0" step="0.01" value={penalties} onChange={(e) => setPenalties(Math.max(0, Number(e.target.value)))} />
+                    <p className="text-xs text-muted-foreground">
+                      Weekend and shift penalties for the ordinary hours they would have worked during this leave. The higher of this amount
+                      or {rule.loadingPct}% ({currency(leaveBase * rule.loadingPct / 100)}) is paid — never both.
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
             <p className="text-sm text-muted-foreground">
-              Adds {currency(hours * (rate ?? line.baseRate) * (1 + (loading && leaveTypeCode === 'AL' ? settings.annualLeaveLoadingPct / 100 : 0)))} to
-              gross, taxed at the normal scale and superable.
+              Adds {currency(leaveBase + loadingDue.amount)} to gross
+              {loadingDue.amount > 0 ? ` (${currency(leaveBase)} leave + ${currency(loadingDue.amount)} ${loadingDue.basis === 'penalties' ? 'penalties in place of loading' : 'loading'})` : ''},
+              taxed at the normal scale and superable.
             </p>
           </TabsContent>
 
@@ -325,6 +380,11 @@ export function PayRunAdjustmentSheet({ run, line, open, onClose }: Props) {
               <Label>Notes</Label>
               <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Reason for termination, final day worked…" />
             </div>
+            <p className="text-xs text-muted-foreground" data-testid="termination-loading-rule">
+              {rule.payOnTermination
+                ? `Unused annual leave is paid with ${rule.loadingPct}% leave loading — ${ruleSource}.`
+                : `No leave loading is added to unused annual leave — ${ruleSource}.`}
+            </p>
             <p className="text-xs text-muted-foreground">
               Unused leave is withheld at {settings.terminationLeaveTaxRate}% and ETP components at {settings.etpTaxRate}% —
               these lump sums are excluded from the normal PAYG scale and from super.

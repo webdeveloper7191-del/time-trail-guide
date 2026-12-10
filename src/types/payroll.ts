@@ -87,6 +87,12 @@ export interface PayRunAdjustment {
   rate?: number;
   /** Annual leave loading percentage applied on top (typically 17.5). */
   loadingPct?: number;
+  /** How the loading is worked out under the employee's award. */
+  loadingMethod?: 'loading_only' | 'greater_of_loading_or_penalties' | 'none';
+  /** Weekend and shift penalties the employee would have earned had they worked the leave period. */
+  forgonePenalties?: number;
+  /** Paid under the award's shiftworker rule. */
+  shiftworker?: boolean;
 
   // Ad-hoc deduction
   category?: DeductionCategory;
@@ -104,6 +110,8 @@ export interface PayRunAdjustment {
 
   // Termination pay
   unusedAnnualLeaveHours?: number;
+  /** Leave loading percentage on unused annual leave, fixed when the adjustment was added. */
+  unusedLeaveLoadingPct?: number;
   unusedLslHours?: number;
   paymentInLieuAmount?: number;
   redundancyAmount?: number;
@@ -355,6 +363,10 @@ export interface PayrollSettings {
   payLeaveLoadingOnLeaveTaken: boolean;
   /** Include annual leave loading in unused-leave termination payouts. */
   payLeaveLoadingOnTermination: boolean;
+  /** Use each employee's award rule for leave loading; the figures above apply to everyone else. */
+  useAwardLeaveLoading?: boolean;
+  /** Award leave loading rules; unset uses the built-in defaults. */
+  leaveLoadingRules?: import('@/lib/payroll/leaveLoadingRules').LeaveLoadingRule[];
   /** Flat withholding rate on unused annual/LSL paid on termination (schedule 7). */
   terminationLeaveTaxRate: number;
   /** Flat withholding rate on the taxable component of an ETP under the cap. */
@@ -526,6 +538,7 @@ export const defaultPayrollSettings: PayrollSettings = {
   annualLeaveLoadingPct: 17.5,
   payLeaveLoadingOnLeaveTaken: true,
   payLeaveLoadingOnTermination: false,
+  useAwardLeaveLoading: true,
   terminationLeaveTaxRate: 32,
   etpTaxRate: 32,
   redundancyTaxFreeBase: 13598,

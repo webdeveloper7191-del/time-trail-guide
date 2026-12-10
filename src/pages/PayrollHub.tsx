@@ -31,6 +31,9 @@ import { Settings2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useSearchParams } from 'react-router-dom';
 import { EofyReviewPanel } from '@/components/payroll/EofyReviewPanel';
+import { ActivityStatementPanel } from '@/components/payroll/ActivityStatementPanel';
+import { PayrollTaxPanel } from '@/components/payroll/PayrollTaxPanel';
+import { PayrollJournalPanel } from '@/components/payroll/PayrollJournalPanel';
 
 const currency = (n: number) => `$${n.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -135,9 +138,12 @@ export default function PayrollHub() {
               <TabsTrigger value="compliance">Compliance</TabsTrigger>
               <TabsTrigger value="super">Super</TabsTrigger>
               <TabsTrigger value="stp">Single Touch Payroll</TabsTrigger>
+              <TabsTrigger value="payg">PAYG &amp; activity statement</TabsTrigger>
+              <TabsTrigger value="payroll-tax">Payroll tax</TabsTrigger>
               <TabsTrigger value="eofy">Year-end & tax</TabsTrigger>
               <TabsTrigger value="backpay">Back pay</TabsTrigger>
               <TabsTrigger value="approvals">Period approvals{pendingApprovals ? ` (${pendingApprovals})` : ''}</TabsTrigger>
+              <TabsTrigger value="journal">Payroll journal</TabsTrigger>
               <TabsTrigger value="accounting">Accounting exports</TabsTrigger>
               <TabsTrigger value="reports">Reports</TabsTrigger>
               <TabsTrigger value="settings">Settings</TabsTrigger>
@@ -226,6 +232,18 @@ export default function PayrollHub() {
             <TabsContent value="stp" className="mt-4 space-y-6">
               <StpPayEventsPanel runs={runs} onOpenYearEnd={() => setTab('eofy')} />
               <StpSummaryPanel runs={runs} />
+            </TabsContent>
+
+            <TabsContent value="payg" className="mt-4">
+              <ActivityStatementPanel runs={runs} />
+            </TabsContent>
+
+            <TabsContent value="payroll-tax" className="mt-4">
+              <PayrollTaxPanel runs={runs} />
+            </TabsContent>
+
+            <TabsContent value="journal" className="mt-4">
+              <PayrollJournalPanel runs={runs} onOpenTab={setTab} />
             </TabsContent>
 
             <TabsContent value="eofy" className="mt-4">

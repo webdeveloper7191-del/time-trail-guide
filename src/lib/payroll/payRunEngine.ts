@@ -1,4 +1,5 @@
 import { Timesheet, ClockEntry } from '@/types/timesheet';
+import { leaveLoadingAmount, resolveLeaveLoading } from './leaveLoadingRules';
 import { calculateAllowanceTotal } from '@/types/allowances';
 import { StaffMember } from '@/types/staff';
 import { getDayType } from '@/lib/awardInterpreter';
@@ -313,15 +314,23 @@ export function adjustmentComponents(
       source: 'adjustment',
       stpCode: adj.leaveTypeCode ? `PaidLeave-${adj.leaveTypeCode}` : 'PaidLeave',
     });
-    const loadingPct = adj.loadingPct ?? (settings.payLeaveLoadingOnLeaveTaken ? settings.annualLeaveLoadingPct : 0);
-    if (loadingPct > 0 && amount > 0) {
+    const isAnnual = !adj.leaveTypeCode || adj.leaveTypeCode === 'AL';
+    const resolved = resolveLeaveLoading(line.awardName, settings, { shiftworker: adj.shiftworker });
+    const loadingPct = adj.loadingPct ?? (isAnnual && resolved.payOnLeaveTaken ? resolved.loadingPct : 0);
+    const method = adj.loadingMethod ?? (loadingPct > 0 ? resolved.method : 'none');
+    const loading = isAnnual
+      ? leaveLoadingAmount(amount, loadingPct, loadingPct > 0 || (adj.forgonePenalties ?? 0) > 0 ? method : 'none', adj.forgonePenalties)
+      : { amount: 0, basis: 'none' as const };
+    if (loading.amount > 0) {
       out.push({
         id: `${adj.id}-loading`,
         kind: 'leave',
-        label: `Annual leave loading ${loadingPct}%`,
+        label: loading.basis === 'penalties'
+          ? `Annual leave penalties in place of ${loadingPct}% loading`
+          : `Annual leave loading ${loadingPct}%`,
         units: 1,
-        rate: pct(amount, loadingPct),
-        amount: pct(amount, loadingPct),
+        rate: loading.amount,
+        amount: loading.amount,
         superable: true,
         taxable: true,
         source: 'adjustment',
@@ -371,7 +380,8 @@ export function adjustmentComponents(
   // Termination pay
   const leaveTaxRate = settings.terminationLeaveTaxRate;
   const etpRate = settings.etpTaxRate;
-  const loadingPct = settings.payLeaveLoadingOnTermination ? settings.annualLeaveLoadingPct : 0;
+  const termLoading = resolveLeaveLoading(line.awardName, settings, { shiftworker: adj.shiftworker });
+  const loadingPct = adj.unusedLeaveLoadingPct ?? (termLoading.payOnTermination ? termLoading.loadingPct : 0);
 
   const annualHours = adj.unusedAnnualLeaveHours ?? 0;
   if (annualHours > 0) {

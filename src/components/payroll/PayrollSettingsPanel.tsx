@@ -6,6 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { PayCycle, PayrollSettings } from '@/types/payroll';
 import { payrollStore, usePayroll } from '@/lib/payroll/payrollStore';
 import { TAX_SCALE_LABELS } from '@/lib/payroll/atoTaxScales';
+import { LeaveLoadingRulesCard } from './LeaveLoadingRulesCard';
 
 export function PayrollSettingsPanel() {
   usePayroll();
@@ -219,8 +220,8 @@ export function PayrollSettingsPanel() {
         <CardContent className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label>Annual leave loading %</Label>
-              <Input type="number" step="0.5" value={s.annualLeaveLoadingPct} onChange={(e) => set({ annualLeaveLoadingPct: Number(e.target.value) })} />
+              <Label htmlFor="default-leave-loading">Default annual leave loading %</Label>
+              <Input id="default-leave-loading" type="number" step="0.5" value={s.annualLeaveLoadingPct} onChange={(e) => set({ annualLeaveLoadingPct: Number(e.target.value) })} />
             </div>
             <div className="space-y-2">
               <Label>Unused leave tax rate %</Label>
@@ -243,8 +244,8 @@ export function PayrollSettingsPanel() {
             <Input type="number" step="1" value={s.redundancyTaxFreePerYear} onChange={(e) => set({ redundancyTaxFreePerYear: Number(e.target.value) })} />
           </div>
           {[
-            { key: 'payLeaveLoadingOnLeaveTaken' as const, title: 'Pay leave loading on annual leave taken', desc: 'Adds the loading percentage to paid annual leave in a pay run.' },
-            { key: 'payLeaveLoadingOnTermination' as const, title: 'Pay leave loading on termination payouts', desc: 'Only where the award or agreement requires it on unused leave.' },
+            { key: 'payLeaveLoadingOnLeaveTaken' as const, title: 'Pay leave loading on annual leave taken', desc: 'For employees without an award rule: adds the default loading to paid annual leave.' },
+            { key: 'payLeaveLoadingOnTermination' as const, title: 'Pay leave loading on termination payouts', desc: 'For employees without an award rule: adds the default loading to unused annual leave.' },
             { key: 'superOnTerminationPay' as const, title: 'Accrue super on termination lump sums', desc: 'Off by default — unused leave and ETPs are not ordinary time earnings.' },
           ].map((row) => (
             <div key={row.key} className="flex items-center justify-between rounded-lg border p-3">
@@ -257,6 +258,8 @@ export function PayrollSettingsPanel() {
           ))}
         </CardContent>
       </Card>
+
+      <LeaveLoadingRulesCard />
 
       <Card>
         <CardContent className="p-6 space-y-4">

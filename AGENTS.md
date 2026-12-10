@@ -31,3 +31,6 @@
 - Super payment, STP lodgement and finalisation entries in `complianceStore` are evidence the operator records after paying or lodging elsewhere; payroll screens never claim to pay funds or transmit to the ATO.
 - Year-end reconciliation uses payment-date financial years and signed final pay-run lines; reported service figures require explicit evidence, and finalisation snapshots flag later payroll changes rather than implying ATO acceptance.
 - Leave liability uses the latest approved unreversed staff rate and separately estimates annual loading from the existing termination policy; missing rates are unavailable, not zero-valued proof of no liability.
+- Leave loading resolves through `leaveLoadingRules` (award rule by the line's award name, else the business default) for leave taken, termination payouts and leave liability, so all three always agree.
+- Activity statement, payroll tax and payroll journal figures derive from approved/posted runs by payment date; `taxObligationsStore` holds only settings and operator-recorded evidence with a figure fingerprint, so later payroll changes are flagged rather than silently altering a lodged record.
+- State payroll tax schedules are effective-dated per financial year in `payrollTax` with per-state overrides; unsupported surcharges, regional rates and exemptions are named on screen, never estimated.

@@ -37,3 +37,6 @@
 
 - [x] Payroll: dated ATO 2026–27 withholding and study loan tables, Payday Super with annual contribution base and 7-business-day deadlines, STP Phase 2 pay events with checks, compliance overview, Fair Work payslip content (24 rule tests; screens verified in preview)
 - [ ] Payroll: direct lodgement to the ATO and direct super payment — blocked on an STP sending service / clearing house account
+
+- [x] Payroll: award-specific leave loading rules (leave taken, termination, leave liability), PAYG & activity statement with PAYG instalments, state payroll tax returns, and a payroll journal with account balances linked to the accounting account mapping (13 rule tests; screens verified in preview; records are evidence only)
+- [ ] Payroll: confirm default award leave-loading rules and state payroll tax figures against the current awards and revenue offices — needs the business's accountant
