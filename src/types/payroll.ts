@@ -373,8 +373,10 @@ export interface PayrollSettings {
   defaultAtoScale: string;
   /** Cap superable earnings at the maximum contribution base. */
   applySuperMaxContributionBase: boolean;
-  /** Maximum super contribution base per quarter (2025-26: $62,500). */
+  /** Maximum super contribution base per quarter — paydays before 1 July 2026 only (2025-26: $62,500). */
   superMaxContributionBaseQuarterly: number;
+  /** Annual maximum contribution base under Payday Super (2026-27: $270,830). */
+  superMaxContributionBaseAnnual: number;
 
   // --- Leave balance integration ---------------------------------------
   /** Accrue annual / personal leave from paid ordinary hours in each pay run. */
@@ -526,13 +528,14 @@ export const defaultPayrollSettings: PayrollSettings = {
   payLeaveLoadingOnTermination: false,
   terminationLeaveTaxRate: 32,
   etpTaxRate: 32,
-  redundancyTaxFreeBase: 12524,
-  redundancyTaxFreePerYear: 6264,
+  redundancyTaxFreeBase: 13598,
+  redundancyTaxFreePerYear: 6801,
   superOnTerminationPay: false,
   useAtoTaxScales: true,
   defaultAtoScale: 'scale2',
   applySuperMaxContributionBase: true,
   superMaxContributionBaseQuarterly: 62500,
+  superMaxContributionBaseAnnual: 270830,
   accrueLeaveFromPaidHours: true,
   annualLeaveWeeksPerYear: 4,
   personalLeaveDaysPerYear: 10,

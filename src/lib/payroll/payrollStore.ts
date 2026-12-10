@@ -54,7 +54,21 @@ function load<T>(key: string, fallback: T): T {
 }
 
 let runs: PayRun[] = load<PayRun[]>(RUNS_KEY, []);
-let settings: PayrollSettings = { ...defaultPayrollSettings, ...load<Partial<PayrollSettings>>(SETTINGS_KEY, {}) };
+/**
+ * Saved settings that still hold a superseded statutory figure are moved to
+ * the current one; amounts the business changed itself are left alone.
+ */
+function refreshStatutoryDefaults(saved: Partial<PayrollSettings>): Partial<PayrollSettings> {
+  const next = { ...saved };
+  if (next.redundancyTaxFreeBase === 12524 || next.redundancyTaxFreeBase === 13100) delete next.redundancyTaxFreeBase;
+  if (next.redundancyTaxFreePerYear === 6264 || next.redundancyTaxFreePerYear === 6552) delete next.redundancyTaxFreePerYear;
+  return next;
+}
+
+let settings: PayrollSettings = {
+  ...defaultPayrollSettings,
+  ...refreshStatutoryDefaults(load<Partial<PayrollSettings>>(SETTINGS_KEY, {})),
+};
 let connections: Record<AccountingPlatform, AccountingConnection> = {
   ...defaultConnections(),
   ...load<Partial<Record<AccountingPlatform, AccountingConnection>>>(CONN_KEY, {}),

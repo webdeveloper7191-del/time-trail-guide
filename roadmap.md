@@ -32,3 +32,6 @@
 - [x] Performance: save course progress, enrolments, certificates and authored courses
 - [x] Payroll: AWR 2026 award rates (effective-dated), automatic back pay, shared approved timesheets → pay runs
 - [ ] Payroll: real pay-guide figures for more shift awards (Fast Food, Restaurant, Security, Cleaning, Clerks)
+
+- [x] Payroll: dated ATO 2026–27 withholding and study loan tables, Payday Super with annual contribution base and 7-business-day deadlines, STP Phase 2 pay events with checks, compliance overview, Fair Work payslip content (24 rule tests; screens verified in preview)
+- [ ] Payroll: direct lodgement to the ATO and direct super payment — blocked on an STP sending service / clearing house account

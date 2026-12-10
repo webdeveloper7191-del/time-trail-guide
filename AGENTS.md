@@ -27,3 +27,5 @@
 - Scorecard 360 evidence must meet each request's threshold, including its anonymous subset, before aggregation; pooling cannot bypass privacy limits.
 - Course authoring uses one lossless conversion to the shared LMS store; browser persistence precedes success and certificate issuance honours course/global policies and local completion approvals.
 - Development setup persists a pending journey with stable linked IDs before child writes and resumes idempotently, preventing duplicate goals, reviews or plans after partial failures.
+- Payroll statutory figures (withholding coefficients, study loan bands, super rate and contribution base, termination caps, minimum wage) are effective-dated in `statutoryRates` and selected by each run's payment date, so recalculating an old run never applies a later year's rules.
+- Super payment, STP lodgement and finalisation entries in `complianceStore` are evidence the operator records after paying or lodging elsewhere; payroll screens never claim to pay funds or transmit to the ATO.

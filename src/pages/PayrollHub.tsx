@@ -18,6 +18,14 @@ import { PayRunDetailPanel } from '@/components/payroll/PayRunDetailPanel';
 import { AccountingIntegrationsPanel } from '@/components/payroll/AccountingIntegrationsPanel';
 import { StpSummaryPanel } from '@/components/payroll/StpSummaryPanel';
 import { PayrollReportsPanel } from '@/components/payroll/PayrollReportsPanel';
+import { CompliancePanel } from '@/components/payroll/CompliancePanel';
+import { SuperPaymentsPanel } from '@/components/payroll/SuperPaymentsPanel';
+import { StpPayEventsPanel } from '@/components/payroll/StpPayEventsPanel';
+import { PayrollStatusPill, formatAuDate } from '@/components/payroll/PayrollStatusPill';
+import { complianceStore, usePayrollCompliance } from '@/lib/payroll/complianceStore';
+import { buildComplianceChecks, complianceSummary } from '@/lib/payroll/complianceChecks';
+import { superObligationFor } from '@/lib/payroll/paydaySuper';
+import { financialYearOf, todayIso } from '@/lib/payroll/statutoryRates';
 import { Link } from 'react-router-dom';
 import { Settings2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -48,48 +56,85 @@ export default function PayrollHub() {
     [runs, selectedId],
   );
 
-  const ytd = runs.reduce((s, r) => s + r.totals.grossPay, 0);
+  usePayrollCompliance();
+  const [tab, setTab] = useState('runs');
+  const today = todayIso();
+  const fy = financialYearOf(today);
+  const isFinal = (r: PayRun) => r.status === 'approved' || r.status === 'posted';
+  const ytd = runs
+    .filter((r) => isFinal(r) && r.paymentDate >= fy.start && r.paymentDate <= fy.end)
+    .reduce((s, r) => s + r.totals.grossPay, 0);
   const pending = runs.filter((r) => r.status === 'draft' || r.status === 'review').length;
+  const compliance = complianceSummary(buildComplianceChecks(runs, settings, stp, today));
+  const nextSuper = runs
+    .map((r) => superObligationFor(r, complianceStore.superPayment(r.id), today))
+    .filter((o) => ['upcoming', 'due_soon', 'overdue'].includes(o.status))
+    .sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0];
 
   return (
     <div className="flex min-h-screen bg-background">
       <AdminSidebar />
-      <main className="flex-1 p-8">
+      <main className="flex-1 min-w-0 p-8">
         <div className="max-w-7xl mx-auto">
           <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
             <div>
               <h1 className="text-3xl font-semibold tracking-tight">Payroll</h1>
               <p className="text-muted-foreground mt-1">
-                Turn approved timesheets into pay runs, export to your accounting platform, and track STP year-to-date totals.
+                Turn approved timesheets into pay runs, then stay on top of tax, Payday Super and Single Touch Payroll deadlines.
               </p>
             </div>
             <Button onClick={() => setNewOpen(true)}><Plus className="h-4 w-4 mr-2" />New pay run</Button>
           </header>
 
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
-            {[
-              { label: 'Pay runs', value: String(runs.length) },
-              { label: 'Awaiting approval', value: String(pending) },
-              { label: 'Gross processed', value: currency(ytd) },
-              { label: 'Timesheets available', value: String(timesheets.filter((t) => t.status === 'approved').length) },
-            ].map((s) => (
-              <Card key={s.label}>
-                <CardContent className="p-4">
-                  <p className="text-xs text-muted-foreground">{s.label}</p>
-                  <p className="text-xl font-semibold tracking-tight">{s.value}</p>
-                </CardContent>
-              </Card>
-            ))}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
+            <Card>
+              <CardContent className="p-4">
+                <p className="text-xs text-muted-foreground">Awaiting approval</p>
+                <p className="text-xl font-semibold tracking-tight tabular-nums">{pending}</p>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  {timesheets.filter((t) => t.status === 'approved').length} approved timesheets available
+                </p>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="p-4">
+                <p className="text-xs text-muted-foreground">Gross paid {fy.label}</p>
+                <p className="text-xl font-semibold tracking-tight tabular-nums">{currency(ytd)}</p>
+                <p className="text-xs text-muted-foreground mt-0.5">Approved and posted pay runs</p>
+              </CardContent>
+            </Card>
+            <Card className="cursor-pointer transition-colors hover:bg-muted/50" onClick={() => setTab('super')}>
+              <CardContent className="p-4">
+                <p className="text-xs text-muted-foreground">Next super deadline</p>
+                <p className="text-xl font-semibold tracking-tight">{nextSuper ? formatAuDate(nextSuper.dueDate) : 'Nothing due'}</p>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  {nextSuper ? `${currency(nextSuper.amount)} · ${nextSuper.runName}` : 'No super outstanding'}
+                </p>
+              </CardContent>
+            </Card>
+            <Card className="cursor-pointer transition-colors hover:bg-muted/50" onClick={() => setTab('compliance')}>
+              <CardContent className="p-4">
+                <p className="text-xs text-muted-foreground">Compliance</p>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {compliance.action > 0 && <PayrollStatusPill tone="action">{compliance.action} action needed</PayrollStatusPill>}
+                  {compliance.attention > 0 && <PayrollStatusPill tone="attention">{compliance.attention} to review</PayrollStatusPill>}
+                  {compliance.action === 0 && compliance.attention === 0 && <PayrollStatusPill tone="ok">All checks passed</PayrollStatusPill>}
+                </div>
+                <p className="text-xs text-muted-foreground mt-1.5">Tax, super, STP and payslips</p>
+              </CardContent>
+            </Card>
           </div>
 
-          <Tabs defaultValue="runs">
-            <TabsList>
+          <Tabs value={tab} onValueChange={setTab}>
+            <TabsList className="h-auto flex-wrap justify-start">
               <TabsTrigger value="runs">Pay runs</TabsTrigger>
+              <TabsTrigger value="compliance">Compliance</TabsTrigger>
+              <TabsTrigger value="super">Super</TabsTrigger>
+              <TabsTrigger value="stp">Single Touch Payroll</TabsTrigger>
               <TabsTrigger value="backpay">Back pay</TabsTrigger>
               <TabsTrigger value="approvals">Period approvals{pendingApprovals ? ` (${pendingApprovals})` : ''}</TabsTrigger>
               <TabsTrigger value="accounting">Accounting exports</TabsTrigger>
               <TabsTrigger value="reports">Reports</TabsTrigger>
-              <TabsTrigger value="stp">STP summaries</TabsTrigger>
               <TabsTrigger value="settings">Settings</TabsTrigger>
             </TabsList>
 
@@ -126,8 +171,8 @@ export default function PayrollHub() {
                     {runs.map((r) => (
                       <TableRow key={r.id} className="cursor-pointer" onClick={() => setSelectedId(r.id)}>
                         <TableCell className="font-medium">{r.name}<span className="block text-xs text-muted-foreground">{r.id} · {r.cycle}</span></TableCell>
-                        <TableCell className="text-sm">{r.periodStart} → {r.periodEnd}</TableCell>
-                        <TableCell className="text-sm">{r.paymentDate}</TableCell>
+                        <TableCell className="text-sm whitespace-nowrap">{formatAuDate(r.periodStart)} – {formatAuDate(r.periodEnd)}</TableCell>
+                        <TableCell className="text-sm whitespace-nowrap">{formatAuDate(r.paymentDate)}</TableCell>
                         <TableCell><Badge variant={statusVariant[r.status]} className="capitalize">{r.status}</Badge></TableCell>
                         <TableCell className="text-right tabular-nums">{r.totals.headcount}</TableCell>
                         <TableCell className="text-right tabular-nums">{currency(r.totals.grossPay)}</TableCell>
@@ -135,14 +180,16 @@ export default function PayrollHub() {
                         <TableCell className="text-right tabular-nums">{currency(r.totals.superGuarantee)}</TableCell>
                         <TableCell className="text-right tabular-nums font-medium">{currency(r.totals.netPay)}</TableCell>
                         <TableCell>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={(e) => { e.stopPropagation(); payrollStore.deleteRun(r.id); toast.success('Pay run deleted.'); }}
-                            aria-label={`Delete ${r.name}`}
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
+                          {!isFinal(r) && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={(e) => { e.stopPropagation(); payrollStore.deleteRun(r.id); toast.success('Pay run deleted.'); }}
+                              aria-label={`Delete ${r.name}`}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          )}
                         </TableCell>
                       </TableRow>
                     ))}
@@ -163,7 +210,16 @@ export default function PayrollHub() {
               <PayrollReportsPanel runs={runs} />
             </TabsContent>
 
-            <TabsContent value="stp" className="mt-4">
+            <TabsContent value="compliance" className="mt-4">
+              <CompliancePanel runs={runs} onOpenTab={setTab} />
+            </TabsContent>
+
+            <TabsContent value="super" className="mt-4">
+              <SuperPaymentsPanel runs={runs} />
+            </TabsContent>
+
+            <TabsContent value="stp" className="mt-4 space-y-6">
+              <StpPayEventsPanel runs={runs} />
               <StpSummaryPanel runs={runs} />
             </TabsContent>
 

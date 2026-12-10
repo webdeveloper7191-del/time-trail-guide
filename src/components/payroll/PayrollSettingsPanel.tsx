@@ -80,20 +80,35 @@ export function PayrollSettingsPanel() {
           <div className="flex items-center justify-between rounded-lg border p-3">
             <div>
               <p className="text-sm font-medium">Apply super maximum contribution base</p>
-              <p className="text-xs text-muted-foreground">Stop super accruing on earnings above the quarterly cap.</p>
+              <p className="text-xs text-muted-foreground">Stop super accruing on earnings above the maximum contribution base.</p>
             </div>
             <Switch checked={s.applySuperMaxContributionBase} onCheckedChange={(v) => set({ applySuperMaxContributionBase: v })} />
           </div>
           {s.applySuperMaxContributionBase && (
-            <div className="space-y-2">
-              <Label>Maximum contribution base ($ per quarter)</Label>
-              <Input
-                type="number"
-                step="100"
-                value={s.superMaxContributionBaseQuarterly}
-                onChange={(e) => set({ superMaxContributionBaseQuarterly: Number(e.target.value) })}
-              />
-              <p className="text-xs text-muted-foreground">Pro-rated to each pay period when super is calculated.</p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label>Annual maximum contribution base ($)</Label>
+                <Input
+                  type="number"
+                  step="10"
+                  value={s.superMaxContributionBaseAnnual}
+                  onChange={(e) => set({ superMaxContributionBaseAnnual: Number(e.target.value) })}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Payday Super (paydays from 1 July 2026): super stops once an employee's qualifying earnings for the
+                  financial year reach this amount.
+                </p>
+              </div>
+              <div className="space-y-2">
+                <Label>Quarterly base before 1 July 2026 ($)</Label>
+                <Input
+                  type="number"
+                  step="100"
+                  value={s.superMaxContributionBaseQuarterly}
+                  onChange={(e) => set({ superMaxContributionBaseQuarterly: Number(e.target.value) })}
+                />
+                <p className="text-xs text-muted-foreground">Used only when recalculating earlier pay runs.</p>
+              </div>
             </div>
           )}
           <div className="space-y-2">

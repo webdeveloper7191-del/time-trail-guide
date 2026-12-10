@@ -1,3 +1,4 @@
+import { payrollStore } from './payrollStore';
 import { format } from 'date-fns';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -333,12 +334,21 @@ export function exportPayslipPdf(run: PayRun, line: PayRunLine) {
   doc.text('Payslip', 14, 18);
   doc.setFontSize(10);
   doc.setTextColor(100);
-  doc.text(`${line.staffName}${line.locationName ? ` — ${line.locationName}` : ''}`, 14, 26);
-  doc.text(`Pay period: ${run.periodStart} to ${run.periodEnd}`, 14, 32);
-  doc.text(`Payment date: ${run.paymentDate}   |   Pay run: ${run.name}`, 14, 38);
+  // Fair Work payslip content: employer name and ABN, employee, period, payday,
+  // rates and hours, loadings and allowances, deductions, and super with fund name.
+  const payer = payrollStore.getStpSettings();
+  const employer = [payer.payerName || 'Employer name not set', payer.abn ? `ABN ${payer.abn}` : 'ABN not set'].join('   |   ');
+  doc.text(employer, 14, 26);
+  doc.text(`${line.staffName}${line.locationName ? ` — ${line.locationName}` : ''}${line.employmentType ? `   |   ${line.employmentType.replace(/_/g, ' ')}` : ''}`, 14, 32);
+  doc.text(`Pay period: ${run.periodStart} to ${run.periodEnd}`, 14, 38);
+  doc.text(`Payment date: ${run.paymentDate}   |   Pay run: ${run.name}`, 14, 44);
+  doc.text(
+    `Ordinary hourly rate: $${money(line.baseRate ?? 0)}${line.classification ? `   |   ${line.classification}` : ''}${line.awardName ? `   |   ${line.awardName}` : ''}`,
+    14, 50,
+  );
 
   autoTable(doc, {
-    startY: 46,
+    startY: 58,
     head: [['Pay item', 'Units', 'Rate', 'Amount']],
     body: line.components.map((c) => [c.label, String(c.units), `$${money(c.rate)}`, `$${money(c.amount)}`]),
     theme: 'striped',
@@ -358,7 +368,7 @@ export function exportPayslipPdf(run: PayRun, line: PayRunLine) {
       ...(line.salarySacrificeSuper ? [['Salary sacrifice to super', `-$${money(line.salarySacrificeSuper)}`]] : []),
       ['Deductions', `-$${money(line.deductions - (line.salarySacrificeSuper ?? 0))}`],
       ['Net pay', `$${money(line.netPay)}`],
-      ['Superannuation guarantee', `$${money(line.superGuarantee)}`],
+      [`Superannuation guarantee — ${line.superFundName || 'no fund on file'}`, `$${money(line.superGuarantee)}`],
       ...(line.salarySacrificeSuper ? [['Total super contribution', `$${money(line.totalSuperContribution ?? line.superGuarantee)}`]] : []),
     ],
     theme: 'plain',

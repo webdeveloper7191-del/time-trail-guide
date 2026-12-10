@@ -1,5 +1,5 @@
 /**
- * ATO PAYG withholding — coefficient based (NAT 1004 style).
+ * ATO PAYG withholding — coefficient based (Schedule 1, NAT 1004).
  *
  * The ATO publishes withholding as a set of weekly coefficients per tax scale:
  *
@@ -8,13 +8,17 @@
  * where x is weekly earnings rounded down to a whole dollar plus 99 cents.
  * Fortnightly / monthly amounts are derived by converting the period earnings
  * to a weekly equivalent, computing the weekly withholding, and converting back
- * (monthly earnings are first adjusted by the ATO's 13/3 rule).
+ * (monthly earnings use the ATO 13/3 rule).
  *
- * Study and Training Support Loans (STSL — HELP/VET/SFSS) are withheld as an
- * additional component on repayment income using the marginal repayment rates.
+ * The coefficients are effective-dated in `statutoryRates.ts` and selected by
+ * the PAYMENT DATE, so each pay uses the schedule in force on its payday.
+ *
+ * Study and Training Support Loans (STSL) are withheld as an additional
+ * component using the marginal repayment rates for the same year.
  */
 
 import { PayCycle } from '@/types/payroll';
+import { CoefficientScale, StatutoryRates, statutoryRatesFor } from './statutoryRates';
 
 export type AtoTaxScale =
   | 'scale1' // no tax-free threshold claimed
@@ -33,50 +37,6 @@ export const TAX_SCALE_LABELS: Record<AtoTaxScale, string> = {
   scale6: 'Scale 6 — half Medicare levy exemption',
 };
 
-interface Coefficient {
-  /** Upper bound of weekly earnings (exclusive). */
-  upTo: number;
-  a: number;
-  b: number;
-}
-
-/** Scale 1 — TFN provided, tax-free threshold not claimed. */
-const SCALE_1: Coefficient[] = [
-  { upTo: 150, a: 0.16, b: 0.16 },
-  { upTo: 371, a: 0.2117, b: 7.755 },
-  { upTo: 515, a: 0.189, b: -0.6702 },
-  { upTo: 932, a: 0.3227, b: 68.2367 },
-  { upTo: 2246, a: 0.32, b: 65.7202 },
-  { upTo: 3303, a: 0.39, b: 222.951 },
-  { upTo: Infinity, a: 0.47, b: 487.2587 },
-];
-
-/** Scale 2 — TFN provided, tax-free threshold claimed. */
-const SCALE_2: Coefficient[] = [
-  { upTo: 361, a: 0, b: 0 },
-  { upTo: 500, a: 0.16, b: 57.8462 },
-  { upTo: 625, a: 0.2117, b: 83.6462 },
-  { upTo: 721, a: 0.189, b: 69.4712 },
-  { upTo: 865, a: 0.3227, b: 165.4423 },
-  { upTo: 1282, a: 0.32, b: 163.0865 },
-  { upTo: 2596, a: 0.39, b: 252.7789 },
-  { upTo: 3653, a: 0.47, b: 460.4981 },
-  { upTo: Infinity, a: 0.55, b: 752.7981 },
-];
-
-/** Scale 3 — foreign resident (no tax-free threshold, no Medicare levy). */
-const SCALE_3: Coefficient[] = [
-  { upTo: 2596, a: 0.3, b: 0.3 },
-  { upTo: 3653, a: 0.37, b: 181.7308 },
-  { upTo: Infinity, a: 0.45, b: 474.0385 },
-];
-
-const SCALES: Record<'scale1' | 'scale2' | 'scale3', Coefficient[]> = {
-  scale1: SCALE_1,
-  scale2: SCALE_2,
-  scale3: SCALE_3,
-};
-
 const MEDICARE_LEVY = 0.02;
 
 /** Weekly conversion factors. Monthly uses the ATO 13/3 rule. */
@@ -84,37 +44,33 @@ const WEEKS: Record<PayCycle, number> = { weekly: 1, fortnightly: 2, monthly: 13
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-function weeklyWithholding(weeklyEarnings: number, scale: AtoTaxScale): number {
+function weeklyWithholding(weeklyEarnings: number, scale: AtoTaxScale, rates: StatutoryRates): number {
   if (weeklyEarnings <= 0) return 0;
 
-  // No TFN: flat 47% of earnings, no coefficients, no rounding to the dollar.
-  if (scale === 'scale4') return round2(weeklyEarnings * 0.47);
+  // No TFN: flat rate on whole dollars of earnings, cents ignored.
+  if (scale === 'scale4') return Math.floor(Math.floor(weeklyEarnings) * rates.noTfnRate);
 
-  const table = SCALES[scale === 'scale3' ? 'scale3' : scale === 'scale1' ? 'scale1' : 'scale2'];
   // x = whole dollars + 99 cents, per the ATO instructions.
   const x = Math.floor(weeklyEarnings) + 0.99;
+  const published = rates.taxScales[scale as CoefficientScale];
+  const table = published ?? rates.taxScales.scale2;
   const row = table.find((r) => x < r.upTo) ?? table[table.length - 1];
   let withheld = row.a * x - row.b;
 
-  // Medicare levy exemptions: scale 2 includes the full 2% levy in its
-  // coefficients, so remove all or half of it for the exemption scales.
-  if (scale === 'scale5') withheld -= x * MEDICARE_LEVY;
-  if (scale === 'scale6') withheld -= x * (MEDICARE_LEVY / 2);
+  // Years without published exemption tables: scale 2 includes the full levy,
+  // so remove all or half of it.
+  if (!published && scale === 'scale5') withheld -= x * MEDICARE_LEVY;
+  if (!published && scale === 'scale6') withheld -= x * (MEDICARE_LEVY / 2);
 
   return Math.max(0, Math.round(withheld));
 }
 
-// --- STSL (HELP / VET Student Loan / SFSS) ---------------------------------
-// Marginal repayment system: nothing below the minimum threshold, then a
-// marginal rate on income above each threshold.
-const STSL_BANDS = [
-  { from: 67000, to: 125000, rate: 0.15 },
-  { from: 125000, to: Infinity, rate: 0.17 },
-];
-
-export function stslWeeklyComponent(weeklyEarnings: number): number {
+/** Weekly study and training support loan component for the year of the payment date. */
+export function stslWeeklyComponent(weeklyEarnings: number, paymentDate?: string): number {
+  const rates = statutoryRatesFor(paymentDate);
   const annual = weeklyEarnings * 52;
-  const repayment = STSL_BANDS.reduce(
+  if (annual >= rates.stslFlatFrom) return Math.max(0, Math.round((annual * rates.stslFlatRate) / 52));
+  const repayment = rates.stslBands.reduce(
     (sum, band) => sum + Math.max(0, Math.min(annual, band.to) - band.from) * band.rate,
     0,
   );
@@ -126,6 +82,8 @@ export interface WithholdingInput {
   cycle: PayCycle;
   scale: AtoTaxScale;
   hasStsl?: boolean;
+  /** Payday (yyyy-MM-dd) — selects the schedule in force. Defaults to today. */
+  paymentDate?: string;
 }
 
 export interface WithholdingResult {
@@ -138,19 +96,20 @@ export interface WithholdingResult {
 }
 
 /** Withholding for a pay period using the ATO weekly coefficients. */
-export function calculateWithholding({ taxableGross, cycle, scale, hasStsl }: WithholdingInput): WithholdingResult {
+export function calculateWithholding({ taxableGross, cycle, scale, hasStsl, paymentDate }: WithholdingInput): WithholdingResult {
   if (taxableGross <= 0) return { total: 0, tax: 0, stsl: 0 };
 
+  const rates = statutoryRatesFor(paymentDate);
   const weeks = WEEKS[cycle];
   const weekly = taxableGross / weeks;
 
-  const weeklyTax = weeklyWithholding(weekly, scale);
-  // STSL is not withheld for foreign residents on scale 3 who have no loan,
-  // and never applies when no TFN was provided (already withheld at 47%).
-  const weeklyStsl = hasStsl && scale !== 'scale4' ? stslWeeklyComponent(weekly) : 0;
+  const weeklyTax = weeklyWithholding(weekly, scale, rates);
+  // STSL never applies when no TFN was provided (already withheld at the top rate).
+  const weeklyStsl = hasStsl && scale !== 'scale4' ? stslWeeklyComponent(weekly, paymentDate) : 0;
 
-  const tax = round2(weeklyTax * weeks);
-  const stsl = round2(weeklyStsl * weeks);
+  // The ATO rounds the period amount to the nearest dollar.
+  const tax = Math.round(weeklyTax * weeks);
+  const stsl = Math.round(weeklyStsl * weeks);
   return { total: round2(tax + stsl), tax, stsl };
 }
 

@@ -14,6 +14,7 @@ import {
 } from '@/types/payroll';
 import { payrollStore } from './payrollStore';
 import { AtoTaxScale, calculateWithholding } from './atoTaxScales';
+import { financialYearOf, statutoryRatesFor } from './statutoryRates';
 import {
   EmployeePayProfile,
   getPayrollStaffDirectory,
@@ -103,7 +104,7 @@ export function resolveTaxScale(
 
 /** PAYG withholding for a line: ATO coefficient scales incl. STSL, or the legacy model. */
 export function withholdingFor(
-  args: { staffId?: string; staffRecordId?: string; hasTfn?: boolean; taxableGross: number; cycle: PayCycle },
+  args: { staffId?: string; staffRecordId?: string; hasTfn?: boolean; taxableGross: number; cycle: PayCycle; paymentDate?: string },
   settings: PayrollSettings,
 ): { total: number; tax: number; stsl: number; scaleUsed: string } {
   const { taxableGross, cycle } = args;
@@ -115,25 +116,78 @@ export function withholdingFor(
     return { total: calculatePaygTax(taxableGross, cycle, legacy), tax: calculatePaygTax(taxableGross, cycle, legacy), stsl: 0, scaleUsed: legacy };
   }
   const { scale, hasStsl } = resolveTaxScale(args.staffId, args.staffRecordId, args.hasTfn, settings);
-  const result = calculateWithholding({ taxableGross, cycle, scale, hasStsl });
+  const result = calculateWithholding({ taxableGross, cycle, scale, hasStsl, paymentDate: args.paymentDate });
   return { ...result, scaleUsed: scale };
+}
+
+/** Payday context for statutory calculations on a line. */
+export interface PayContext {
+  /** Payday (yyyy-MM-dd) — selects the tax schedule and super regime in force. */
+  paymentDate?: string;
+  /** Qualifying earnings already paid to the employee this financial year (after the cap). */
+  ytdQualifyingEarnings?: number;
+}
+
+/**
+ * Qualifying earnings already paid to an employee in the financial year of a
+ * payday, from approved / posted runs paid on or before it. Reversed runs and
+ * their reversals cancel out and are ignored.
+ */
+export function ytdQualifyingEarningsBefore(
+  staffId: string,
+  paymentDate: string,
+  excludeRunId?: string,
+  runs: PayRun[] = payrollStore.getRuns(),
+): number {
+  const fy = financialYearOf(paymentDate);
+  return round2(
+    runs
+      .filter((r) => r.id !== excludeRunId)
+      .filter((r) => (r.status === 'approved' || r.status === 'posted') && !r.reversedAt && !r.reversalOfRunId)
+      .filter((r) => r.paymentDate >= fy.start && r.paymentDate <= paymentDate)
+      .flatMap((r) => r.lines)
+      .filter((l) => !l.excluded && l.staffId === staffId)
+      .reduce((sum, l) => sum + (l.superableGross ?? 0), 0),
+  );
 }
 
 /**
  * Super guarantee with the maximum contribution base applied.
- * The MCB is a quarterly cap, so it is pro-rated to the pay period.
+ *
+ * Paydays from 1 July 2026 (Payday Super): SG is the statutory rate on
+ * qualifying earnings, with the ANNUAL maximum contribution base applied
+ * against the employee's year-to-date qualifying earnings.
+ * Earlier paydays: the quarterly base, pro-rated to the pay period.
  */
 export function superGuaranteeFor(
   superableGross: number,
   cycle: PayCycle,
   settings: PayrollSettings,
+  ctx: PayContext = {},
 ): { superGuarantee: number; cappedAmount: number; superableAfterCap: number } {
+  const rates = statutoryRatesFor(ctx.paymentDate);
+  let base = superableGross;
+  let cappedAmount = 0;
+
+  if (rates.paydaySuper) {
+    if (base <= 0) return { superGuarantee: 0, cappedAmount: 0, superableAfterCap: 0 };
+    const annualCap = settings.superMaxContributionBaseAnnual || rates.maxContributionBaseAnnual || 0;
+    if (settings.applySuperMaxContributionBase && annualCap > 0) {
+      const remaining = Math.max(0, round2(annualCap - (ctx.ytdQualifyingEarnings ?? 0)));
+      if (base > remaining) {
+        cappedAmount = round2(base - remaining);
+        base = remaining;
+      }
+    }
+    // The super rate can be set above the statutory minimum (award / agreement) but never below it.
+    const rate = Math.max(settings.superRate, rates.superGuaranteeRate);
+    return { superGuarantee: round2(base * (rate / 100)), cappedAmount, superableAfterCap: round2(base) };
+  }
+
   const monthlyEquivalent = superableGross * (PERIODS_PER_YEAR[cycle] / 12);
   if (monthlyEquivalent < settings.superMonthlyThreshold) {
     return { superGuarantee: 0, cappedAmount: 0, superableAfterCap: 0 };
   }
-  let base = superableGross;
-  let cappedAmount = 0;
   if (settings.applySuperMaxContributionBase && settings.superMaxContributionBaseQuarterly > 0) {
     // Quarterly cap → per-period cap (4 quarters per year).
     const perPeriodCap = round2((settings.superMaxContributionBaseQuarterly * 4) / PERIODS_PER_YEAR[cycle]);
@@ -469,6 +523,7 @@ export function composeLine(
   cycle: PayCycle,
   adjustments: PayRunAdjustment[] = [],
   deductions?: StandingDeduction[],
+  ctx: PayContext = {},
 ): PayRunLine {
   const earnings = line.components.filter((c) => c.source !== 'adjustment' && c.source !== 'standing_deduction' && c.kind !== 'deduction');
 
@@ -507,6 +562,7 @@ export function composeLine(
       hasTfn: line.dataSource === 'staff_record' ? line.hasTfn : undefined,
       taxableGross,
       cycle,
+      paymentDate: ctx.paymentDate,
     },
     settings,
   );
@@ -514,7 +570,7 @@ export function composeLine(
   const lumpSumTax = round2(earningsAll.reduce((s, c) => s + (c.lumpSumTax ?? 0), 0));
 
   const superableGrossRaw = round2(earningsAll.filter((c) => c.superable).reduce((s, c) => s + c.amount, 0));
-  const superResult = superGuaranteeFor(superableGrossRaw, cycle, settings);
+  const superResult = superGuaranteeFor(superableGrossRaw, cycle, settings, ctx);
   const superGuarantee = superResult.superGuarantee;
   const backPay = round2(
     earningsAll.filter((c) => c.id.includes('-backpay')).reduce((s, c) => s + c.amount, 0),
@@ -571,6 +627,7 @@ function buildLine(
   rosterHours: Record<string, number>,
   periodStart: string,
   periodEnd: string,
+  paymentDate?: string,
 ): PayRunLine {
   const first = timesheets[0];
   const profile = resolveEmployeePayProfile(first.employee, settings, staff, periodStart);
@@ -673,11 +730,16 @@ function buildLine(
       hasTfn: profile.dataSource === 'staff_record' ? profile.hasTfn : undefined,
       taxableGross,
       cycle,
+      paymentDate,
     },
     settings,
   );
   const paygTax = withholding.total;
-  const superResult = superGuaranteeFor(superableGross, cycle, settings);
+  const payCtx: PayContext = {
+    paymentDate,
+    ytdQualifyingEarnings: paymentDate ? ytdQualifyingEarningsBefore(first.employee.id, paymentDate) : 0,
+  };
+  const superResult = superGuaranteeFor(superableGross, cycle, settings, payCtx);
   const superGuarantee = superResult.superGuarantee;
   if (superResult.cappedAmount > 0) {
     warnings.push(`$${superResult.cappedAmount.toFixed(2)} of earnings is above the super maximum contribution base — no super accrues on it.`);
@@ -743,7 +805,7 @@ function buildLine(
   };
 
   // Apply standing deductions / salary sacrifice and finalise the money.
-  return composeLine(baseLine, settings, cycle);
+  return composeLine(baseLine, settings, cycle, [], undefined, payCtx);
 }
 
 export function summariseTotals(lines: PayRunLine[]): PayRunTotals {
@@ -785,7 +847,7 @@ export function buildPayRun(input: BuildPayRunInput): PayRun {
   const rosterHours = settings.compareToRoster ? rosteredHoursByStaff(periodStart, periodEnd) : {};
 
   const lines = Array.from(byStaff.values())
-    .map((ts) => buildLine(ts, settings, cycle, staff, rosterHours, periodStart, periodEnd))
+    .map((ts) => buildLine(ts, settings, cycle, staff, rosterHours, periodStart, periodEnd, input.paymentDate))
     .sort((a, b) => a.staffName.localeCompare(b.staffName));
 
   return {
@@ -809,6 +871,11 @@ export function buildPayRun(input: BuildPayRunInput): PayRun {
  */
 export function recalcRun(run: PayRun, settings?: PayrollSettings): PayRun {
   const s = settings ?? payrollStore.getSettings();
-  const lines = run.lines.map((l) => composeLine(l, s, run.cycle, run.adjustments ?? []));
+  const lines = run.lines.map((l) =>
+    composeLine(l, s, run.cycle, run.adjustments ?? [], undefined, {
+      paymentDate: run.paymentDate,
+      ytdQualifyingEarnings: ytdQualifyingEarningsBefore(l.staffId, run.paymentDate, run.id),
+    }),
+  );
   return { ...run, lines, totals: summariseTotals(lines) };
 }
