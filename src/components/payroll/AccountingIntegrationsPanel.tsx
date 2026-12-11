@@ -10,7 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { AccountingPlatform, PayRun } from '@/types/payroll';
 import { payrollStore, usePayroll } from '@/lib/payroll/payrollStore';
 import { buildJournal, buildPlatformCsv, downloadFile, journalBalance, platformLabel } from '@/lib/payroll/accountingExport';
-import { checkAccountingConnection, postJournalToPlatform } from '@/lib/payroll/payrollCloud';
+import { booksApi } from '@/lib/payroll/booksConnection';
 import { toast } from 'sonner';
 
 interface Props {
@@ -55,12 +55,12 @@ export function AccountingIntegrationsPanel({ runs }: Props) {
   const testConnection = async () => {
     setPosting(true);
     try {
-      const result = await checkAccountingConnection(platform);
-      if (!result.ok) {
-        toast.error(result.message);
+      const result = await booksApi.status(platform);
+      if (!result.connected) {
+        toast.error(`${platformLabel[platform]} is not connected to this app yet.`);
         return;
       }
-      const org = result.tenants?.[0];
+      const org = result.tenants[0];
       payrollStore.updateConnection(platform, {
         connected: true,
         organisationName: org?.tenantName ?? `${platformLabel[platform]} organisation`,
@@ -68,33 +68,8 @@ export function AccountingIntegrationsPanel({ runs }: Props) {
         lastSyncedAt: new Date().toISOString(),
       });
       toast.success(`Live ${platformLabel[platform]} connection verified — ${org?.tenantName ?? 'organisation linked'}.`);
-    } finally {
-      setPosting(false);
-    }
-  };
-
-  const postLiveJournal = async () => {
-    if (!run) return;
-    if (!balance.balanced) {
-      toast.error('Journal does not balance — check the account mappings.');
-      return;
-    }
-    setPosting(true);
-    try {
-      const result = await postJournalToPlatform(platform, run, journal, conn.tenantRef);
-      if (!result.ok) {
-        toast.error(result.message);
-        return;
-      }
-      payrollStore.recordExport(run.id, {
-        id: crypto.randomUUID(),
-        platform,
-        exportedAt: new Date().toISOString(),
-        fileName: `${platformLabel[platform]} journal ${result.manualJournalId ?? ''}`.trim(),
-        lineCount: journal.length,
-      });
-      payrollStore.updateConnection(platform, { connected: true, lastSyncedAt: new Date().toISOString() });
-      toast.success(`Journal posted to ${platformLabel[platform]}.`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'The connection could not be checked.');
     } finally {
       setPosting(false);
     }
@@ -115,21 +90,19 @@ export function AccountingIntegrationsPanel({ runs }: Props) {
         <div>
           <p className="text-sm font-medium">Live {platformLabel[platform]} posting &amp; audit retention</p>
           <p className="text-xs text-muted-foreground">
-            Verify the connected {platformLabel[platform]} organisation, post the selected run as a journal, or restore posted runs from the cloud archive.
+            Verify the connected {platformLabel[platform]} organisation or restore posted runs from the cloud archive. Both need a payroll admin sign-in on the Payroll journal tab.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={testConnection} disabled={posting}>
             Test {platformLabel[platform]} connection
           </Button>
-          {platform === 'xero'
-            ? <span className="self-center text-xs text-muted-foreground">Post Xero journals from the Payroll journal tab.</span>
-            : <Button variant="outline" size="sm" onClick={postLiveJournal} disabled={posting || !run}>Post journal to {platformLabel[platform]}</Button>}
+          <span className="self-center text-xs text-muted-foreground">Post journals from the Payroll journal tab.</span>
           <Button variant="outline" size="sm" onClick={restoreFromCloud}>Restore from cloud</Button>
         </div>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {payrollStore.getConnections().map((c) => (
           <Card key={c.platform} className={platform === c.platform ? 'border-primary' : ''}>
             <CardHeader className="pb-3">

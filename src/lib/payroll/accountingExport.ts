@@ -147,7 +147,7 @@ export function buildPlatformCsv(run: PayRun, conn: AccountingConnection): { fil
     journal.forEach((l) => {
       rows.push([run.id, dateStr, 'AUD', l.accountCode, money(l.debit), money(l.credit), l.description, '', l.tracking ?? '']);
     });
-    fileName = `quickbooks-journal-${run.id}.csv`;
+    fileName = `${conn.platform === 'zoho' ? 'zoho-books' : 'quickbooks'}-journal-${run.id}.csv`;
   }
 
   return { fileName, content: csv(rows), rowCount: journal.length };
@@ -382,4 +382,5 @@ export const platformLabel: Record<AccountingPlatform, string> = {
   xero: 'Xero',
   myob: 'MYOB',
   quickbooks: 'QuickBooks Online',
+  zoho: 'Zoho Books',
 };

@@ -65,9 +65,9 @@ export function PayrollJournalPanel({ runs, onOpenTab }: { runs: PayRun[]; onOpe
   // ---- Live posting into the accounting books ----
   const queryClient = useQueryClient();
   const session = usePayrollSession();
-  const liveSupported = accounts.platform === 'xero';
-  const books = useBooks(liveSupported && session.isAdmin);
-  const live = liveSupported && session.isAdmin && books.status.data?.connected === true;
+  const platform = accounts.platform;
+  const books = useBooks(platform, session.isAdmin);
+  const live = session.isAdmin && books.status.data?.connected === true;
   const [busy, setBusy] = useState(false);
   const serverPostings = books.postings.data;
 
@@ -82,10 +82,10 @@ export function PayrollJournalPanel({ runs, onOpenTab }: { runs: PayRun[]; onOpe
         const postedOn = p.posted_at.slice(0, 10);
         taxObligationsStore.recordJournalPosting(p.run_id, {
           postedOn: postedOn > today ? today : postedOn, reference: p.external_id, recordedBy: p.posted_by_email ?? 'Payroll admin',
-          fingerprint: p.fingerprint, source: 'xero', externalId: p.external_id,
+          fingerprint: p.fingerprint, source: p.platform as AccountingPlatform, externalId: p.external_id,
         }, today);
       });
-      Object.entries(local).forEach(([runId, rec]) => { if (rec.source === 'xero' && !byRun.has(runId)) taxObligationsStore.clearJournalPosting(runId); });
+      Object.entries(local).forEach(([runId, rec]) => { if (rec.source && !byRun.has(runId)) taxObligationsStore.clearJournalPosting(runId); });
     } catch {/* storage full: the server record remains the source of truth */}
   }, [serverPostings, today]);
 
@@ -94,7 +94,7 @@ export function PayrollJournalPanel({ runs, onOpenTab }: { runs: PayRun[]; onOpe
     const journal = buildPayRunJournal(run, conn, accounts);
     if (!journal.balanced) throw new Error(`${run.name} is out of balance.`);
     if (journal.lines.some((l) => !l.accountCode || l.accountCode === 'Unmapped')) throw new Error(`${run.name} has amounts with no account code.`);
-    await booksApi.post({
+    await booksApi.post(platform, {
       runId: run.id, fingerprint: journalFingerprint(journal), date: journal.date,
       narration: `Payroll — ${run.name} (${run.periodStart} to ${run.periodEnd})`.slice(0, 200),
       lines: journal.lines.map((l) => ({ accountCode: l.accountCode, description: l.accountName, debit: l.debit, credit: l.credit })),
@@ -114,12 +114,13 @@ export function PayrollJournalPanel({ runs, onOpenTab }: { runs: PayRun[]; onOpe
   const reverseEntry = async (e: JournalEntry) => {
     setBusy(true);
     try {
-      await booksApi.reverse(e.runId!);
+      await booksApi.reverse(postingOf(e)?.source ?? platform, e.runId!);
       taxObligationsStore.clearJournalPosting(e.runId!);
       toast.success(`Journal reversed in ${platformLabel[accounts.platform]}.`);
     } catch (err) { toast.error(err instanceof Error ? err.message : 'The journal could not be reversed.'); }
     finally { await refreshPostings(); setBusy(false); }
   };
+  const postingOf = (e: JournalEntry) => store.journalPostings[e.runId!];
   const outstandingEntries = runEntries.filter((e) => !store.journalPostings[e.runId!] && e.balanced).reverse();
 
   const save = (fn: () => void) => { try { fn(); return true; } catch (e) { toast.error(e instanceof Error ? e.message : 'The change could not be saved.'); return false; } };
@@ -180,7 +181,7 @@ export function PayrollJournalPanel({ runs, onOpenTab }: { runs: PayRun[]; onOpe
       </Card>
 
       <BooksConnectionCard
-        session={session} liveSupported={liveSupported} platformName={platformLabel[accounts.platform]}
+        session={session} platformName={platformLabel[accounts.platform]}
         status={books.status.data} statusLoading={books.status.isLoading}
         statusError={books.status.error instanceof Error ? books.status.error.message : undefined}
         outstanding={outstandingEntries.length} busy={busy}
@@ -239,18 +240,18 @@ export function PayrollJournalPanel({ runs, onOpenTab }: { runs: PayRun[]; onOpe
                     <TableCell className="text-right tabular-nums">{formatMoney(e.credit)}</TableCell>
                     <TableCell>
                       <PayrollStatusPill tone={booksTone[status].tone}>{booksTone[status].label}</PayrollStatusPill>
-                      {record && <p className="text-xs text-muted-foreground mt-1">{record.source === 'xero' ? 'Xero journal' : 'Journal'} {record.source === 'xero' ? record.reference.slice(0, 8) : record.reference} · {formatAuDate(record.postedOn)} · {record.recordedBy}</p>}
+                      {record && <p className="text-xs text-muted-foreground mt-1">{record.source ? `${platformLabel[record.source]} journal` : 'Journal'} {record.source === 'xero' ? record.reference.slice(0, 8) : record.reference} · {formatAuDate(record.postedOn)} · {record.recordedBy}</p>}
                     </TableCell>
                     <TableCell className="whitespace-nowrap text-right">
                       <Button variant="ghost" size="sm" onClick={() => setViewing(e)}>View journal</Button>
                       {live && !record && <Button size="sm" disabled={busy || !e.balanced} onClick={() => postMany([e])}>Post to {platformLabel[accounts.platform]}</Button>}
-                      {record?.source !== 'xero' && (
+                      {!record?.source && (
                         <Button variant="outline" size="sm" disabled={!e.balanced} onClick={() => { setPosting(e); setPostedOn(record?.postedOn ?? today); setReference(record?.reference ?? ''); }}>
                           {record ? 'Update journal number' : 'Record journal number'}
                         </Button>
                       )}
-                      {record && record.source !== 'xero' && <Button variant="ghost" size="sm" onClick={() => { if (save(() => taxObligationsStore.clearJournalPosting(e.runId!))) toast.success('Journal number removed.'); }}>Undo</Button>}
-                      {record?.source === 'xero' && live && <Button variant="outline" size="sm" disabled={busy} onClick={() => reverseEntry(e)}>{status === 'changed' ? 'Reverse to re-post' : 'Reverse in Xero'}</Button>}
+                      {record && !record.source && <Button variant="ghost" size="sm" onClick={() => { if (save(() => taxObligationsStore.clearJournalPosting(e.runId!))) toast.success('Journal number removed.'); }}>Undo</Button>}
+                      {record?.source && session.isAdmin && <Button variant="outline" size="sm" disabled={busy} onClick={() => reverseEntry(e)}>{status === 'changed' ? 'Reverse to re-post' : `Reverse in ${platformLabel[record.source]}`}</Button>}
                     </TableCell>
                   </TableRow>
                 );

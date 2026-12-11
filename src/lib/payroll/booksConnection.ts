@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { FunctionsHttpError } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
+import { AccountingPlatform } from '@/types/payroll';
 
 /**
  * Live link between the payroll journal and the accounting books.
@@ -36,8 +37,15 @@ export interface BooksJournalLine {
   credit: number;
 }
 
-async function call<T>(body: Record<string, unknown>): Promise<T> {
-  const { data, error } = await supabase.functions.invoke('xero-post-journal', { body });
+const functionFor: Record<AccountingPlatform, string> = {
+  xero: 'xero-post-journal',
+  myob: 'myob-post-journal',
+  quickbooks: 'quickbooks-post-journal',
+  zoho: 'zoho-books-post-journal',
+};
+
+async function call<T>(platform: AccountingPlatform, body: Record<string, unknown>): Promise<T> {
+  const { data, error } = await supabase.functions.invoke(functionFor[platform], { body });
   if (error) {
     let message = error.message;
     if (error instanceof FunctionsHttpError) {
@@ -53,11 +61,12 @@ async function call<T>(body: Record<string, unknown>): Promise<T> {
 }
 
 export const booksApi = {
-  status: () => call<BooksStatusResult>({ mode: 'check' }),
-  postings: async () => (await call<{ postings: BooksPosting[] }>({ mode: 'list' })).postings,
-  post: async (input: { runId: string; fingerprint: string; date: string; narration: string; lines: BooksJournalLine[] }) =>
-    (await call<{ posting: BooksPosting }>({ mode: 'post', ...input })).posting,
-  reverse: (runId: string) => call<{ voided: boolean }>({ mode: 'void', runId }),
+  status: (platform: AccountingPlatform) => call<BooksStatusResult>(platform, { mode: 'check' }),
+  /** Postings to every accounting system, so a run posted elsewhere is never posted again. */
+  postings: async (platform: AccountingPlatform) => (await call<{ postings: BooksPosting[] }>(platform, { mode: 'list' })).postings,
+  post: async (platform: AccountingPlatform, input: { runId: string; fingerprint: string; date: string; narration: string; lines: BooksJournalLine[] }) =>
+    (await call<{ posting: BooksPosting }>(platform, { mode: 'post', ...input })).posting,
+  reverse: (platform: AccountingPlatform, runId: string) => call<{ voided: boolean }>(platform, { mode: 'void', runId }),
 };
 
 const RETURN_KEY = 'payroll:returnTo';
@@ -109,8 +118,8 @@ export function usePayrollSession(): PayrollSession {
   return { loading: !ready || (!!user && role.isLoading), userId: user?.id ?? null, email: user?.email ?? null, isAdmin: !!user && role.data === true };
 }
 
-export function useBooks(enabled: boolean) {
-  const status = useQuery({ queryKey: ['payroll-books', 'status'], enabled, queryFn: booksApi.status, staleTime: 60_000, retry: false });
-  const postings = useQuery({ queryKey: ['payroll-books', 'postings'], enabled, queryFn: booksApi.postings, retry: false });
+export function useBooks(platform: AccountingPlatform, enabled: boolean) {
+  const status = useQuery({ queryKey: ['payroll-books', 'status', platform], enabled, queryFn: () => booksApi.status(platform), staleTime: 60_000, retry: false });
+  const postings = useQuery({ queryKey: ['payroll-books', 'postings'], enabled, queryFn: () => booksApi.postings(platform), retry: false });
   return { status, postings };
 }

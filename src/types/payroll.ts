@@ -270,7 +270,7 @@ export interface PayRunTotals {
 }
 
 
-export type AccountingPlatform = 'xero' | 'myob' | 'quickbooks';
+export type AccountingPlatform = 'xero' | 'myob' | 'quickbooks' | 'zoho';
 
 export interface PayRunExportRecord {
   id: string;
@@ -577,7 +577,8 @@ export const defaultMappings = (platform: AccountingPlatform): AccountMappingRow
   if (platform === 'myob') {
     return base.map((m, i) => ({ ...m, accountCode: `6-${1000 + i * 10}` }));
   }
-  if (platform === 'quickbooks') {
+  if (platform === 'quickbooks' || platform === 'zoho') {
+    // These systems match accounts by number when set, otherwise by account name.
     return base.map((m) => ({ ...m, accountCode: `Payroll:${m.label}` }));
   }
   return base;

@@ -31,7 +31,7 @@ const STP_KEY = 'payroll:stp';
 const DEDUCTIONS_KEY = 'payroll:deductions';
 const TAX_KEY = 'payroll:taxProfiles';
 
-const platforms: AccountingPlatform[] = ['xero', 'myob', 'quickbooks'];
+const platforms: AccountingPlatform[] = ['xero', 'myob', 'quickbooks', 'zoho'];
 
 function defaultConnections(): Record<AccountingPlatform, AccountingConnection> {
   return platforms.reduce((acc, p) => {

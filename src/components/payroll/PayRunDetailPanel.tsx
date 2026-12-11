@@ -8,8 +8,10 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { PayRun, PayRunLine } from '@/types/payroll';
 import { payrollStore } from '@/lib/payroll/payrollStore';
 import { recalcRun } from '@/lib/payroll/payRunEngine';
-import { buildDetailCsv, buildAbaFile, buildJournal, downloadFile, exportPayslipPdf } from '@/lib/payroll/accountingExport';
-import { postJournalToXero } from '@/lib/payroll/payrollCloud';
+import { buildDetailCsv, buildAbaFile, downloadFile, exportPayslipPdf, platformLabel } from '@/lib/payroll/accountingExport';
+import { booksApi } from '@/lib/payroll/booksConnection';
+import { buildPayRunJournal, journalFingerprint } from '@/lib/payroll/payrollJournal';
+import { taxObligationsStore } from '@/lib/payroll/taxObligationsStore';
 import { PayRunAdjustmentSheet } from './PayRunAdjustmentSheet';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -94,25 +96,27 @@ export function PayRunDetailPanel({ run, open, onClose }: Props) {
   };
 
 
+  const booksPlatform = taxObligationsStore.getSnapshot().accounts.platform;
   const postToXero = async () => {
-    const conn = payrollStore.getSnapshot().connections.xero;
+    // Same journal and once-only posting as the Payroll journal tab.
+    const accounts = taxObligationsStore.getSnapshot().accounts;
+    const journal = buildPayRunJournal(run, payrollStore.getConnection(accounts.platform), accounts);
+    const label = platformLabel[accounts.platform];
+    if (!journal.balanced || journal.lines.some((l) => !l.accountCode || l.accountCode === 'Unmapped')) {
+      toast.error('The journal is out of balance or has amounts with no account code. Check the account mapping.');
+      return;
+    }
     setPostingXero(true);
     try {
-      const journal = buildJournal(run, conn);
-      const result = await postJournalToXero(run, journal);
-      if (!result.ok) {
-        toast.error(result.connected ? `Xero rejected the journal: ${result.message}` : result.message);
-        return;
-      }
-      payrollStore.recordExport(run.id, {
-        id: crypto.randomUUID(),
-        platform: 'xero',
-        exportedAt: new Date().toISOString(),
-        fileName: `Xero manual journal ${result.manualJournalId ?? ''}`.trim(),
-        lineCount: journal.length,
+      const posting = await booksApi.post(accounts.platform, {
+        runId: run.id, fingerprint: journalFingerprint(journal), date: journal.date,
+        narration: `Payroll — ${run.name} (${run.periodStart} to ${run.periodEnd})`.slice(0, 200),
+        lines: journal.lines.map((l) => ({ accountCode: l.accountCode, description: l.accountName, debit: l.debit, credit: l.credit })),
       });
-      payrollStore.addAudit(run.id, 'exported', `Posted to Xero (journal ${result.manualJournalId ?? 'created'}).`);
-      toast.success('Payroll journal posted to Xero.');
+      payrollStore.addAudit(run.id, 'exported', `Posted to ${label} (journal ${posting.external_id ?? 'created'}).`);
+      toast.success(`Payroll journal posted to ${label}.`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : `The journal could not be posted to ${label}.`);
     } finally {
       setPostingXero(false);
     }
@@ -205,7 +209,7 @@ export function PayRunDetailPanel({ run, open, onClose }: Props) {
           <Button variant="outline" size="sm" onClick={exportDetail}><Download className="h-4 w-4 mr-2" />Detail CSV</Button>
           <Button variant="outline" size="sm" onClick={exportAba}><FileText className="h-4 w-4 mr-2" />ABA payment file</Button>
           <Button variant="outline" size="sm" onClick={postToXero} disabled={postingXero || run.status === 'draft'}>
-            <Send className="h-4 w-4 mr-2" />{postingXero ? 'Posting to Xero…' : 'Post to Xero'}
+            <Send className="h-4 w-4 mr-2" />{postingXero ? `Posting to ${platformLabel[booksPlatform]}…` : `Post to ${platformLabel[booksPlatform]}`}
           </Button>
         </div>
 

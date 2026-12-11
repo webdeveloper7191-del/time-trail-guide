@@ -42,4 +42,6 @@
 - [ ] Payroll: confirm default award leave-loading rules and state payroll tax figures against the current awards and revenue offices — needs the business's accountant
 
 - [x] Payroll: live journal posting to Xero for signed-in payroll admins (once per pay run, reverse to re-post), payroll services locked to payroll admins, guided activity statement and payroll tax lodgement (5 rule tests; sign-in card and lodgement flow verified in preview; live Xero posting not yet exercised)
-- [ ] Payroll: link the Xero organisation and approve the first payroll admin — waiting on the user's answers; then post one pay run to confirm
+- [ ] Payroll: approve the first payroll admin — waiting on the user's email; then post one pay run to confirm
+- [x] Payroll: live journal posting for Xero, MYOB, QuickBooks and Zoho Books through one shared flow (services verified locked; selection verified in preview; no live post exercised)
+- [ ] Payroll: link each accounting system — Xero and Zoho Books by connection card, MYOB and QuickBooks need the user's developer keys

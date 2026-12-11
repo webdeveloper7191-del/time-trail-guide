@@ -185,7 +185,7 @@ export type BooksStatus = 'not_posted' | 'exported' | 'posted' | 'changed';
 
 export function booksStatus(run: PayRun, journal: JournalEntry, record: JournalPostingRecord | undefined): BooksStatus {
   if (record) return record.fingerprint === journalFingerprint(journal) ? 'posted' : 'changed';
-  return run.exports.some((x) => ['xero', 'myob', 'quickbooks'].includes(x.platform)) ? 'exported' : 'not_posted';
+  return run.exports.some((x) => ['xero', 'myob', 'quickbooks', 'zoho'].includes(x.platform)) ? 'exported' : 'not_posted';
 }
 
 export function journalCsvRows(entries: JournalEntry[]): Record<string, string | number>[] {

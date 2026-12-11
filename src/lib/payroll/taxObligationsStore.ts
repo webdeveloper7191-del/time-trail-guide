@@ -73,7 +73,7 @@ export interface JournalPostingRecord {
   recordedAt: string;
   fingerprint: string;
   /** Set when the journal was posted straight into the accounting system rather than keyed by hand. */
-  source?: 'xero';
+  source?: AccountingPlatform;
   externalId?: string;
 }
 

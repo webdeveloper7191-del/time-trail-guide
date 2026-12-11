@@ -12,8 +12,6 @@ import { PayrollStatusPill } from './PayrollStatusPill';
 
 interface Props {
   session: PayrollSession;
-  /** False when the journal is set to an accounting system that cannot be posted to directly. */
-  liveSupported: boolean;
   platformName: string;
   status?: BooksStatusResult;
   statusLoading: boolean;
@@ -104,7 +102,7 @@ function SignInForm() {
 }
 
 /** Sign-in and connection state for posting payroll journals into the real accounting books. */
-export function BooksConnectionCard({ session, liveSupported, platformName, status, statusLoading, statusError, outstanding, busy, onPostAll, onRecheck }: Props) {
+export function BooksConnectionCard({ session, platformName, status, statusLoading, statusError, outstanding, busy, onPostAll, onRecheck }: Props) {
   const org = status?.tenants[0]?.tenantName;
   return (
     <Card>
@@ -126,11 +124,7 @@ export function BooksConnectionCard({ session, liveSupported, platformName, stat
         </div>
       </CardHeader>
       <CardContent className="space-y-3">
-        {!liveSupported ? (
-          <p className="text-sm text-muted-foreground">
-            Direct posting is set up for Xero. With {platformName} selected below, download the journal file and record its journal number after importing it.
-          </p>
-        ) : session.loading ? (
+        {session.loading ? (
           <p className="text-sm text-muted-foreground">Checking your sign-in…</p>
         ) : !session.userId ? (
           <SignInForm />
@@ -150,7 +144,7 @@ export function BooksConnectionCard({ session, liveSupported, platformName, stat
         ) : !status?.connected ? (
           <div className="space-y-2">
             <PayrollStatusPill tone="attention">{platformName} not connected</PayrollStatusPill>
-            <p className="text-sm text-muted-foreground">{platformName} has not been linked to this app yet. Once it is linked, approved pay runs can be posted from here.</p>
+            <p className="text-sm text-muted-foreground">{platformName} has not been linked to this app yet. Once it is linked, approved pay runs can be posted from here. To post to a different system, change the accounting system below.</p>
             <Button variant="outline" size="sm" onClick={onRecheck}>Check again</Button>
           </div>
         ) : (
