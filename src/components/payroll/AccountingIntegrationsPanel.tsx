@@ -122,9 +122,9 @@ export function AccountingIntegrationsPanel({ runs }: Props) {
           <Button variant="outline" size="sm" onClick={testConnection} disabled={posting}>
             Test {platformLabel[platform]} connection
           </Button>
-          <Button variant="outline" size="sm" onClick={postLiveJournal} disabled={posting || !run}>
-            Post journal to {platformLabel[platform]}
-          </Button>
+          {platform === 'xero'
+            ? <span className="self-center text-xs text-muted-foreground">Post Xero journals from the Payroll journal tab.</span>
+            : <Button variant="outline" size="sm" onClick={postLiveJournal} disabled={posting || !run}>Post journal to {platformLabel[platform]}</Button>}
           <Button variant="outline" size="sm" onClick={restoreFromCloud}>Restore from cloud</Button>
         </div>
       </div>

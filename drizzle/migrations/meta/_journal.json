@@ -1,0 +1,13 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1796949292460,
+      "tag": "0000_payroll_admin_roles_and_journal_postings",
+      "breakpoints": true
+    }
+  ]
+}

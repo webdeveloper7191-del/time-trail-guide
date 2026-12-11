@@ -67,6 +67,9 @@ async function callAccounting(platform: LivePlatform, body: Record<string, unkno
       message: String(parsed?.message ?? parsed?.details ?? parsed?.error ?? details),
     };
   }
+  if (data?.connected === false) {
+    return { ok: false, connected: false, message: `${labelFor[platform]} is not connected to this app yet.` };
+  }
   return {
     ok: true,
     connected: true,

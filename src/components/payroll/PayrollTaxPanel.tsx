@@ -17,6 +17,7 @@ import { toCsv } from '@/lib/payroll/payrollReports';
 import { formatAuDate, formatMoney } from './PayrollStatusPill';
 import { ObligationStatusPill, financialYearOptions } from './obligationStatus';
 import { RecordLodgementSheet } from './RecordLodgementSheet';
+import { REVENUE_PORTALS, lodgementChecks } from '@/lib/payroll/lodgementChecks';
 
 const selectClass = 'rounded-md border bg-background p-2 text-sm';
 
@@ -65,8 +66,9 @@ export function PayrollTaxPanel({ runs }: { runs: PayRun[] }) {
             <div>
               <CardTitle className="text-lg">Payroll tax</CardTitle>
               <CardDescription className="mt-1 max-w-3xl">
-                Estimates each state's payroll tax from approved pay runs: gross wages plus employer super, by payment date. Lodge the
-                return in the revenue office's own portal, then record it here. Nothing is lodged from this screen.
+                Estimates each state's payroll tax from approved pay runs: gross wages plus employer super, by payment date. Choose
+                Prepare &amp; lodge on a return to check the figures, make the declaration, submit it in the revenue office's portal and
+                save the receipt and payment.
               </CardDescription>
             </div>
             <Button variant="outline" onClick={download}><Download className="h-4 w-4 mr-2" />Download worksheet</Button>
@@ -200,7 +202,7 @@ export function PayrollTaxPanel({ runs }: { runs: PayRun[] }) {
                   {r.record && <p className="text-xs text-muted-foreground mt-1">{formatAuDate(r.record.lodgedOn)} · {r.record.reference}{r.record.paidOn ? ` · paid ${formatMoney(r.record.amountPaid ?? 0)}` : ' · not paid'}</p>}
                 </TableCell>
                 <TableCell className="whitespace-nowrap text-right">
-                  <Button variant="outline" size="sm" disabled={r.status === 'in_progress'} onClick={() => setRecording(r)}>{r.record ? 'Update record' : 'Record lodgement'}</Button>
+                  <Button variant="outline" size="sm" disabled={r.status === 'in_progress'} onClick={() => setRecording(r)}>{r.record ? 'Update lodgement' : 'Prepare & lodge'}</Button>
                   {r.record && <Button variant="ghost" size="sm" onClick={() => save(() => { taxObligationsStore.clearPayrollTaxReturn(r.key); toast.success('Lodgement record removed.'); })}>Undo</Button>}
                 </TableCell>
               </TableRow>
@@ -217,8 +219,19 @@ export function PayrollTaxPanel({ runs }: { runs: PayRun[] }) {
 
       <RecordLodgementSheet
         open={!!recording} onClose={() => setRecording(null)}
-        title="Record payroll tax return" description={recording ? `${recording.state} · ${recording.label} · due ${formatAuDate(recording.dueDate)}` : ''}
-        lodgedWith={`the ${schedule.revenueOffice} portal`} amountDue={recording ? amountDue(recording) : 0}
+        title="Lodge payroll tax return" description={recording ? `${recording.state} · ${recording.label} · due ${formatAuDate(recording.dueDate)}` : ''}
+        portal={REVENUE_PORTALS[state]} amountDue={recording ? amountDue(recording) : 0}
+        figures={recording ? [
+          { label: 'Taxable wages', value: formatMoney(recording.wages) },
+          { label: 'Deduction', value: formatMoney(recording.deduction) },
+          { label: 'Rate', value: `${recording.rate}%` },
+          { label: 'Payroll tax', value: formatMoney(recording.tax) },
+          ...(recording.kind === 'annual' ? [
+            { label: 'Tax on monthly returns', value: formatMoney(recording.periodicTax ?? 0) },
+            { label: (recording.balance ?? 0) >= 0 ? 'Balance payable' : 'Refund due', value: formatMoney(Math.abs(recording.balance ?? 0)) },
+          ] : []),
+        ] : []}
+        checks={recording ? lodgementChecks({ runs, start: recording.start, end: recording.end, today, journalPostings: store.journalPostings }) : []}
         fingerprint={recording?.fingerprint ?? ''} existing={recording?.record}
         onSave={(record) => taxObligationsStore.recordPayrollTaxReturn(recording!.key, record, today)}
       />

@@ -16,6 +16,7 @@ import { toCsv } from '@/lib/payroll/payrollReports';
 import { formatAuDate, formatMoney } from './PayrollStatusPill';
 import { ObligationStatusPill, financialYearOptions } from './obligationStatus';
 import { RecordLodgementSheet } from './RecordLodgementSheet';
+import { ATO_PORTAL, lodgementChecks } from '@/lib/payroll/lodgementChecks';
 
 export function ActivityStatementPanel({ runs }: { runs: PayRun[] }) {
   const state = useTaxObligations();
@@ -45,8 +46,8 @@ export function ActivityStatementPanel({ runs }: { runs: PayRun[] }) {
           <CardTitle className="text-lg">PAYG &amp; activity statement</CardTitle>
           <CardDescription className="max-w-3xl">
             PAYG withholding is totalled from approved pay runs by payment date; the PAYG instalment uses the rate or amount the ATO
-            has notified. Copy the figures into your activity statement in ATO Online services or through your BAS agent, then record
-            the lodgement here. Nothing is lodged from this screen.
+            has notified. Choose Prepare &amp; lodge on a period to check the figures, make the declaration, submit the statement in ATO
+            Online services (or through your BAS agent) and save the receipt and payment.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -159,7 +160,7 @@ export function ActivityStatementPanel({ runs }: { runs: PayRun[] }) {
                 </TableCell>
                 <TableCell className="whitespace-nowrap text-right">
                   <Button variant="ghost" size="sm" onClick={() => download(s)} aria-label={`Download worksheet for ${s.period.label}`}><Download className="h-4 w-4" /></Button>
-                  <Button variant="outline" size="sm" disabled={s.status === 'in_progress'} onClick={() => setRecording(s)}>{s.record ? 'Update record' : 'Record lodgement'}</Button>
+                  <Button variant="outline" size="sm" disabled={s.status === 'in_progress'} onClick={() => setRecording(s)}>{s.record ? 'Update lodgement' : 'Prepare & lodge'}</Button>
                   {s.record && <Button variant="ghost" size="sm" onClick={() => save(() => { taxObligationsStore.clearActivityStatement(s.period.key); toast.success('Lodgement record removed.'); })}>Undo</Button>}
                 </TableCell>
               </TableRow>
@@ -171,13 +172,20 @@ export function ActivityStatementPanel({ runs }: { runs: PayRun[] }) {
         W1 is gross payments less amounts salary-sacrificed to super; W2 includes tax withheld on termination lump sums. Whole dollars, as
         on the ATO form. GST, fringe benefits tax instalments and withholding from suppliers without an ABN (W4) or investments (W3) are
         outside payroll and are not included. Due dates falling on a weekend or national public holiday move to the next business day;
-        state public holidays and agent lodgement concessions are not applied. Records save in this browser only.
+        state public holidays and agent lodgement concessions are not applied. The statement is submitted in ATO Online services; lodgement records save in this browser only.
       </p>
 
       <RecordLodgementSheet
         open={!!recording} onClose={() => setRecording(null)}
-        title="Record activity statement lodgement" description={recording ? `${recording.period.label} · due ${formatAuDate(recording.period.dueDate)}` : ''}
-        lodgedWith="ATO Online services or through your BAS agent" amountDue={recording?.totalPayable ?? 0}
+        title="Lodge activity statement" description={recording ? `${recording.period.label} · due ${formatAuDate(recording.period.dueDate)}` : ''}
+        portal={ATO_PORTAL} amountDue={recording?.totalPayable ?? 0}
+        figures={recording ? activityStatementWorksheet(recording).slice(1).map((r) => ({
+          field: String(r.field), label: String(r.label), value: r.field === 'T2' ? `${r.amount}%` : formatMoney(Number(r.amount)),
+        })) : []}
+        checks={recording ? lodgementChecks({
+          runs, start: recording.period.start, end: recording.period.end, today, journalPostings: state.journalPostings,
+          missingFigures: recording.instalmentIncomeMissing ? ['instalment income (T1)'] : [],
+        }) : []}
         fingerprint={recording?.fingerprint ?? ''} existing={recording?.record}
         onSave={(record) => taxObligationsStore.recordActivityStatement(recording!.period.key, record, today)}
       />

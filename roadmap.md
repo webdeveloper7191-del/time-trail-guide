@@ -40,3 +40,6 @@
 
 - [x] Payroll: award-specific leave loading rules (leave taken, termination, leave liability), PAYG & activity statement with PAYG instalments, state payroll tax returns, and a payroll journal with account balances linked to the accounting account mapping (13 rule tests; screens verified in preview; records are evidence only)
 - [ ] Payroll: confirm default award leave-loading rules and state payroll tax figures against the current awards and revenue offices — needs the business's accountant
+
+- [x] Payroll: live journal posting to Xero for signed-in payroll admins (once per pay run, reverse to re-post), payroll services locked to payroll admins, guided activity statement and payroll tax lodgement (5 rule tests; sign-in card and lodgement flow verified in preview; live Xero posting not yet exercised)
+- [ ] Payroll: link the Xero organisation and approve the first payroll admin — waiting on the user's answers; then post one pay run to confirm

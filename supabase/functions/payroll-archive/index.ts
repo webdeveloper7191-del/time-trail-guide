@@ -1,5 +1,6 @@
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { requirePayrollAdmin } from '../_shared/payrollAuth.ts';
 
 const admin = () =>
   createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
@@ -14,6 +15,10 @@ type Run = Record<string, unknown> & { id?: string };
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+
+  // Pay runs hold private payroll data: only signed-in payroll admins may read or change the archive.
+  const caller = await requirePayrollAdmin(req);
+  if (caller instanceof Response) return caller;
 
   try {
     const supabase = admin();

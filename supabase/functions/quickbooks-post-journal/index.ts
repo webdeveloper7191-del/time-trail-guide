@@ -1,4 +1,5 @@
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
+import { requirePayrollAdmin } from '../_shared/payrollAuth.ts';
 import { normaliseLines, readToken, writeToken } from '../_shared/accountingTokens.ts';
 
 /**
@@ -17,6 +18,9 @@ const json = (body: unknown, status = 200) =>
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+
+  const caller = await requirePayrollAdmin(req);
+  if (caller instanceof Response) return caller;
 
   const clientId = Deno.env.get('QBO_CLIENT_ID');
   const clientSecret = Deno.env.get('QBO_CLIENT_SECRET');

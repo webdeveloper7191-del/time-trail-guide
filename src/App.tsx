@@ -4,6 +4,8 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { ThemeProvider } from "./theme/ThemeProvider";
+import ResetPassword from "./pages/ResetPassword";
+import { AuthReturn } from "./components/payroll/AuthReturn";
 import { DemandProvider } from "./contexts/DemandContext";
 import { AwardConfigProvider } from "./contexts/AwardConfigContext";
 import { OvertimeRulesProvider } from "./contexts/OvertimeRulesContext";
@@ -56,6 +58,7 @@ const App = () => {
             <TooltipProvider>
               <Sonner />
               <BrowserRouter>
+                <AuthReturn />
                 <Routes>
                   <Route path="/" element={<Index />} />
                   <Route path="/settings" element={<TimesheetSettings />} />
@@ -86,6 +89,7 @@ const App = () => {
                   <Route path="/leave" element={<LeaveHub />} />
                   <Route path="/payroll" element={<PayrollHub />} />
                   <Route path="/settings/payroll" element={<PayrollSettings />} />
+                  <Route path="/reset-password" element={<ResetPassword />} />
                   <Route path="/settings/master-data" element={<MasterDataHub />} />
                   <Route path="/settings/permissions" element={<UserPermissions />} />
                   <Route path="/admin/platform" element={<PlatformAdmin />} />

@@ -6,9 +6,10 @@ import { AccountingPlatform } from '@/types/payroll';
  * runs: activity statements (PAYG withholding and PAYG instalments), state
  * payroll tax returns and payroll journals entered in the accounting books.
  *
- * Every record is evidence the operator enters after lodging, paying or
- * posting elsewhere — nothing here lodges with the ATO or a revenue office,
- * or writes to an accounting system. Storage is written before memory changes.
+ * Lodgement records are evidence the operator enters after lodging and paying
+ * in the official portal — nothing here lodges with the ATO or a revenue
+ * office. Journal records are either keyed by hand or mirrored from a live
+ * posting made by the backend. Storage is written before memory changes.
  */
 
 export type AuState = 'NSW' | 'VIC' | 'QLD' | 'SA' | 'WA' | 'TAS' | 'NT' | 'ACT';
@@ -58,6 +59,9 @@ export interface LodgementRecord {
   reference: string;
   recordedBy: string;
   recordedAt: string;
+  /** Who declared the figures true and correct before lodging, and when. */
+  declaredBy?: string;
+  declaredAt?: string;
   /** Snapshot of the calculated figures, to flag later payroll changes. */
   fingerprint: string;
 }
@@ -68,6 +72,9 @@ export interface JournalPostingRecord {
   recordedBy: string;
   recordedAt: string;
   fingerprint: string;
+  /** Set when the journal was posted straight into the accounting system rather than keyed by hand. */
+  source?: 'xero';
+  externalId?: string;
 }
 
 export interface TaxObligationsState {

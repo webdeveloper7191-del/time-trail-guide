@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Download } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -20,6 +21,8 @@ import { toCsv } from '@/lib/payroll/payrollReports';
 import { getPayrollOperator } from '@/lib/payroll/operator';
 import { PayrollStatusPill, PayrollTone, formatAuDate, formatMoney } from './PayrollStatusPill';
 import { financialYearOptions } from './obligationStatus';
+import { BooksConnectionCard } from './BooksConnectionCard';
+import { booksApi, useBooks, usePayrollSession } from '@/lib/payroll/booksConnection';
 
 const booksTone: Record<BooksStatus, { tone: PayrollTone; label: string }> = {
   not_posted: { tone: 'attention', label: 'Not in the books' },
@@ -59,6 +62,66 @@ export function PayrollJournalPanel({ runs, onOpenTab }: { runs: PayRun[]; onOpe
   const [postedOn, setPostedOn] = useState(today);
   const [reference, setReference] = useState('');
 
+  // ---- Live posting into the accounting books ----
+  const queryClient = useQueryClient();
+  const session = usePayrollSession();
+  const liveSupported = accounts.platform === 'xero';
+  const books = useBooks(liveSupported && session.isAdmin);
+  const live = liveSupported && session.isAdmin && books.status.data?.connected === true;
+  const [busy, setBusy] = useState(false);
+  const serverPostings = books.postings.data;
+
+  // Mirror journals posted by the backend into the local evidence, and drop mirrored ones that were reversed.
+  useEffect(() => {
+    if (!serverPostings) return;
+    const local = taxObligationsStore.getSnapshot().journalPostings;
+    const byRun = new Map(serverPostings.map((p) => [p.run_id, p]));
+    try {
+      serverPostings.forEach((p) => {
+        if (!p.external_id || local[p.run_id]?.externalId === p.external_id) return;
+        const postedOn = p.posted_at.slice(0, 10);
+        taxObligationsStore.recordJournalPosting(p.run_id, {
+          postedOn: postedOn > today ? today : postedOn, reference: p.external_id, recordedBy: p.posted_by_email ?? 'Payroll admin',
+          fingerprint: p.fingerprint, source: 'xero', externalId: p.external_id,
+        }, today);
+      });
+      Object.entries(local).forEach(([runId, rec]) => { if (rec.source === 'xero' && !byRun.has(runId)) taxObligationsStore.clearJournalPosting(runId); });
+    } catch {/* storage full: the server record remains the source of truth */}
+  }, [serverPostings, today]);
+
+  const postEntry = async (e: JournalEntry) => {
+    const run = runById.get(e.runId!)!;
+    const journal = buildPayRunJournal(run, conn, accounts);
+    if (!journal.balanced) throw new Error(`${run.name} is out of balance.`);
+    if (journal.lines.some((l) => !l.accountCode || l.accountCode === 'Unmapped')) throw new Error(`${run.name} has amounts with no account code.`);
+    await booksApi.post({
+      runId: run.id, fingerprint: journalFingerprint(journal), date: journal.date,
+      narration: `Payroll — ${run.name} (${run.periodStart} to ${run.periodEnd})`.slice(0, 200),
+      lines: journal.lines.map((l) => ({ accountCode: l.accountCode, description: l.accountName, debit: l.debit, credit: l.credit })),
+    });
+  };
+  const refreshPostings = () => queryClient.invalidateQueries({ queryKey: ['payroll-books', 'postings'] });
+  const postMany = async (list: JournalEntry[]) => {
+    setBusy(true);
+    let done = 0;
+    try {
+      for (const e of list) { await postEntry(e); done += 1; }
+      toast.success(`${done} pay run journal${done === 1 ? '' : 's'} posted to ${platformLabel[accounts.platform]}.`);
+    } catch (err) {
+      toast.error(`${done ? `${done} posted, then stopped. ` : ''}${err instanceof Error ? err.message : 'Posting failed.'}`);
+    } finally { await refreshPostings(); setBusy(false); }
+  };
+  const reverseEntry = async (e: JournalEntry) => {
+    setBusy(true);
+    try {
+      await booksApi.reverse(e.runId!);
+      taxObligationsStore.clearJournalPosting(e.runId!);
+      toast.success(`Journal reversed in ${platformLabel[accounts.platform]}.`);
+    } catch (err) { toast.error(err instanceof Error ? err.message : 'The journal could not be reversed.'); }
+    finally { await refreshPostings(); setBusy(false); }
+  };
+  const outstandingEntries = runEntries.filter((e) => !store.journalPostings[e.runId!] && e.balanced).reverse();
+
   const save = (fn: () => void) => { try { fn(); return true; } catch (e) { toast.error(e instanceof Error ? e.message : 'The change could not be saved.'); return false; } };
   const setAccount = (patch: Partial<LedgerAccounts>) => save(() => taxObligationsStore.updateAccounts(patch));
   const download = (list: JournalEntry[], name: string) => {
@@ -83,8 +146,8 @@ export function PayrollJournalPanel({ runs, onOpenTab }: { runs: PayRun[]; onOpe
               <CardTitle className="text-lg">Payroll journal</CardTitle>
               <CardDescription className="mt-1 max-w-3xl">
                 Every approved pay run becomes a balanced journal using your {platformLabel[accounts.platform]} account codes. Payments you
-                record for wages, super, activity statements and payroll tax clear the amounts owed. Enter each journal in your
-                accounting books, then record its journal number here so both sets of records can be matched.
+                record for wages, super, activity statements and payroll tax clear the amounts owed. Post each journal to your
+                accounting books from here, or enter it by hand and record its journal number so both sets of records match.
               </CardDescription>
             </div>
             <Button variant="outline" onClick={() => download(entries, `payroll-journal-${fy.label}.csv`)}><Download className="h-4 w-4 mr-2" />Download journal</Button>
@@ -116,9 +179,17 @@ export function PayrollJournalPanel({ runs, onOpenTab }: { runs: PayRun[]; onOpe
         </CardContent>
       </Card>
 
+      <BooksConnectionCard
+        session={session} liveSupported={liveSupported} platformName={platformLabel[accounts.platform]}
+        status={books.status.data} statusLoading={books.status.isLoading}
+        statusError={books.status.error instanceof Error ? books.status.error.message : undefined}
+        outstanding={outstandingEntries.length} busy={busy}
+        onPostAll={() => postMany(outstandingEntries)} onRecheck={() => books.status.refetch()}
+      />
+
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Link to the accounting books</CardTitle>
+          <CardTitle className="text-base">Accounts used in the journal</CardTitle>
           <CardDescription>
             Wage, tax and net pay accounts come from the account mapping under Accounting exports.{' '}
             <Button variant="link" className="h-auto p-0" onClick={() => onOpenTab('accounting')}>Open account mapping</Button>
@@ -168,14 +239,18 @@ export function PayrollJournalPanel({ runs, onOpenTab }: { runs: PayRun[]; onOpe
                     <TableCell className="text-right tabular-nums">{formatMoney(e.credit)}</TableCell>
                     <TableCell>
                       <PayrollStatusPill tone={booksTone[status].tone}>{booksTone[status].label}</PayrollStatusPill>
-                      {record && <p className="text-xs text-muted-foreground mt-1">Journal {record.reference} · {formatAuDate(record.postedOn)} · {record.recordedBy}</p>}
+                      {record && <p className="text-xs text-muted-foreground mt-1">{record.source === 'xero' ? 'Xero journal' : 'Journal'} {record.source === 'xero' ? record.reference.slice(0, 8) : record.reference} · {formatAuDate(record.postedOn)} · {record.recordedBy}</p>}
                     </TableCell>
                     <TableCell className="whitespace-nowrap text-right">
                       <Button variant="ghost" size="sm" onClick={() => setViewing(e)}>View journal</Button>
-                      <Button variant="outline" size="sm" disabled={!e.balanced} onClick={() => { setPosting(e); setPostedOn(record?.postedOn ?? today); setReference(record?.reference ?? ''); }}>
-                        {record ? 'Update journal number' : 'Record journal number'}
-                      </Button>
-                      {record && <Button variant="ghost" size="sm" onClick={() => { if (save(() => taxObligationsStore.clearJournalPosting(e.runId!))) toast.success('Journal number removed.'); }}>Undo</Button>}
+                      {live && !record && <Button size="sm" disabled={busy || !e.balanced} onClick={() => postMany([e])}>Post to {platformLabel[accounts.platform]}</Button>}
+                      {record?.source !== 'xero' && (
+                        <Button variant="outline" size="sm" disabled={!e.balanced} onClick={() => { setPosting(e); setPostedOn(record?.postedOn ?? today); setReference(record?.reference ?? ''); }}>
+                          {record ? 'Update journal number' : 'Record journal number'}
+                        </Button>
+                      )}
+                      {record && record.source !== 'xero' && <Button variant="ghost" size="sm" onClick={() => { if (save(() => taxObligationsStore.clearJournalPosting(e.runId!))) toast.success('Journal number removed.'); }}>Undo</Button>}
+                      {record?.source === 'xero' && live && <Button variant="outline" size="sm" disabled={busy} onClick={() => reverseEntry(e)}>{status === 'changed' ? 'Reverse to re-post' : 'Reverse in Xero'}</Button>}
                     </TableCell>
                   </TableRow>
                 );
@@ -216,8 +291,8 @@ export function PayrollJournalPanel({ runs, onOpenTab }: { runs: PayRun[]; onOpe
       <p className="text-xs text-muted-foreground">
         Net wages are treated as paid when a pay run is posted. Super, activity statement and payroll tax payments appear once you record
         them on their own tabs; only the withholding part of an activity statement payment clears the PAYG liability. Balances cover
-        entries dated in this financial year, so amounts owed from an earlier year are not carried forward. These journals are a working
-        paper saved in this browser — they do not change your accounting system.
+        entries dated in this financial year, so amounts owed from an earlier year are not carried forward. Only pay run journals are
+        posted to the accounting system; payments from the bank are matched there against your bank feed, so they are not posted from here.
       </p>
 
       <PrimaryOffCanvas open={!!viewing} onClose={() => setViewing(null)} title="Journal entry" description={viewing ? `${viewing.description} · ${formatAuDate(viewing.date)}` : ''} size="lg"
