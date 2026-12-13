@@ -1,4 +1,5 @@
 import { PayrollSettings } from '@/types/payroll';
+import { australianAwards } from '@/data/australianAwards';
 
 /**
  * Award-specific annual leave loading.
@@ -18,6 +19,34 @@ export type LeaveLoadingMethod =
   /** No loading. */
   | 'none';
 
+/**
+ * Penalties an employee gives up while on leave, as the extra percentage on
+ * top of the ordinary rate (Saturday paid at 150% is 50). Public holidays are
+ * not leave days, so they have no entry.
+ */
+export interface LeavePenaltyRates { saturdayPct: number; sundayPct: number; afternoonPct: number; nightPct: number }
+
+/** Ordinary hours of leave that would have attracted each penalty. */
+export interface ForgoneHours { saturday?: number; sunday?: number; afternoon?: number; night?: number }
+
+export const NO_PENALTIES: LeavePenaltyRates = { saturdayPct: 0, sundayPct: 0, afternoonPct: 0, nightPct: 0 };
+export const DEFAULT_ORDINARY_WEEKLY_HOURS = 38;
+
+export const PENALTY_FIELDS: { key: keyof LeavePenaltyRates; hours: keyof ForgoneHours; label: string }[] = [
+  { key: 'saturdayPct', hours: 'saturday', label: 'Saturday' },
+  { key: 'sundayPct', hours: 'sunday', label: 'Sunday' },
+  { key: 'afternoonPct', hours: 'afternoon', label: 'Afternoon shift' },
+  { key: 'nightPct', hours: 'night', label: 'Night shift' },
+];
+
+/** Penalties held for an award in the app's award library, by award code. */
+export function awardLibraryPenalties(awardCode: string): LeavePenaltyRates | undefined {
+  const award = australianAwards.find((a) => a.code === awardCode);
+  if (!award) return undefined;
+  const extra = (pct?: number) => Math.max(0, (pct ?? 100) - 100);
+  return { saturdayPct: extra(award.saturdayPenalty), sundayPct: extra(award.sundayPenalty), afternoonPct: extra(award.eveningPenalty), nightPct: extra(award.nightPenalty) };
+}
+
 export interface LeaveLoadingRule {
   id: string;
   awardCode: string;
@@ -31,8 +60,18 @@ export interface LeaveLoadingRule {
   payOnLeaveTaken: boolean;
   /** Fair Work Act s 90(2): untaken leave is paid out at what the employee would have received had they taken it. */
   payOnTermination: boolean;
+  /** The award's weekend and shift penalties, compared with the loading under a "higher of" rule. Unset uses the award library's. */
+  penalties?: LeavePenaltyRates;
+  /** Threshold: most loading (the percentage, not penalties) payable for each week of leave, in dollars. Unset means no cap. */
+  weeklyLoadingCap?: number;
+  /** Threshold: ordinary hours in a week of leave, used to pro-rate the weekly cap. */
+  ordinaryWeeklyHours?: number;
   note?: string;
 }
+
+/** A rule's penalties: its own, else the award library's, else none. */
+export const rulePenalties = (r: Pick<LeaveLoadingRule, 'penalties' | 'awardCode'>): LeavePenaltyRates =>
+  r.penalties ?? awardLibraryPenalties(r.awardCode) ?? NO_PENALTIES;
 
 export const LEAVE_LOADING_METHOD_LABELS: Record<LeaveLoadingMethod, string> = {
   loading_only: 'Loading only',
@@ -62,7 +101,7 @@ export const DEFAULT_LEAVE_LOADING_RULES: LeaveLoadingRule[] = [
 ];
 
 /** Fields of a rule a location can set for itself. */
-export type LeaveLoadingOverride = Partial<Pick<LeaveLoadingRule, 'loadingPct' | 'method' | 'shiftworkerMethod' | 'payOnLeaveTaken' | 'payOnTermination'>>;
+export type LeaveLoadingOverride = Partial<Pick<LeaveLoadingRule, 'loadingPct' | 'method' | 'shiftworkerMethod' | 'payOnLeaveTaken' | 'payOnTermination' | 'penalties' | 'weeklyLoadingCap' | 'ordinaryWeeklyHours'>>;
 
 /** Key in a location's overrides for employees without an award rule; only the percentage applies. */
 export const DEFAULT_RULE_KEY = 'default';
@@ -92,6 +131,10 @@ export interface ResolvedLeaveLoading {
   shiftworkerDiffers: boolean;
   payOnLeaveTaken: boolean;
   payOnTermination: boolean;
+  /** Penalties compared with the loading under a "higher of" rule. */
+  penalties: LeavePenaltyRates;
+  weeklyLoadingCap?: number;
+  ordinaryWeeklyHours: number;
 }
 
 export function leaveLoadingRules(settings: PayrollSettings): LeaveLoadingRule[] {
@@ -125,6 +168,8 @@ export function resolveLeaveLoading(
       shiftworkerDiffers: false,
       payOnLeaveTaken: settings.payLeaveLoadingOnLeaveTaken,
       payOnTermination: settings.payLeaveLoadingOnTermination,
+      penalties: NO_PENALTIES,
+      ordinaryWeeklyHours: DEFAULT_ORDINARY_WEEKLY_HOURS,
     };
   }
   const override = locationLeaveLoadingOverride(opts.location, base.id, settings);
@@ -140,13 +185,28 @@ export function resolveLeaveLoading(
     shiftworkerDiffers: found.method !== found.shiftworkerMethod,
     payOnLeaveTaken: found.payOnLeaveTaken && method !== 'none',
     payOnTermination: found.payOnTermination && method !== 'none',
+    penalties: rulePenalties(found),
+    weeklyLoadingCap: found.weeklyLoadingCap && found.weeklyLoadingCap > 0 ? found.weeklyLoadingCap : undefined,
+    ordinaryWeeklyHours: found.ordinaryWeeklyHours && found.ordinaryWeeklyHours > 0 ? found.ordinaryWeeklyHours : DEFAULT_ORDINARY_WEEKLY_HOURS,
   };
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
+/** Penalties given up on leave: each penalty's hours at the ordinary rate times the award's extra percentage. */
+export function forgonePenaltiesFromHours(hours: ForgoneHours | undefined, rate: number, penalties: LeavePenaltyRates): number {
+  if (!hours) return 0;
+  return round2(PENALTY_FIELDS.reduce((t, f) => t + Math.max(0, hours[f.hours] ?? 0) * rate * penalties[f.key] / 100, 0));
+}
+
+/** The most loading payable on these leave hours under the rule's weekly cap; undefined when there is no cap. */
+export function loadingCapFor(leaveHours: number, rule: Pick<ResolvedLeaveLoading, 'weeklyLoadingCap' | 'ordinaryWeeklyHours'>): number | undefined {
+  if (!rule.weeklyLoadingCap) return undefined;
+  return round2(rule.weeklyLoadingCap * Math.max(0, leaveHours) / rule.ordinaryWeeklyHours);
+}
+
 /**
- * Loading payable on a leave payment. Under a "higher of" rule the employee
+ * Loading payable on a leave payment. A cap limits the percentage loading only. Under a "higher of" rule the employee
  * receives the penalties they would have earned instead of the percentage
  * when those are greater — never both.
  */
@@ -155,9 +215,11 @@ export function leaveLoadingAmount(
   loadingPct: number,
   method: LeaveLoadingMethod,
   forgonePenalties = 0,
+  loadingCap?: number,
 ): { amount: number; basis: 'loading' | 'penalties' | 'none' } {
   if (method === 'none' || leavePay <= 0) return { amount: 0, basis: 'none' };
-  const loading = round2(leavePay * loadingPct / 100);
+  const uncapped = round2(leavePay * loadingPct / 100);
+  const loading = loadingCap && loadingCap > 0 ? Math.min(uncapped, round2(loadingCap)) : uncapped;
   if (method === 'greater_of_loading_or_penalties' && round2(forgonePenalties) > loading) {
     return { amount: round2(forgonePenalties), basis: 'penalties' };
   }

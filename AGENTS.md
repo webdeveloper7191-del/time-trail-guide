@@ -41,3 +41,6 @@
 - Leave loading resolves location override → tenant award rule → business default inside `resolveLeaveLoading` (callers pass the pay line as `location`), so pay runs, termination pay and leave liability cannot disagree on a site's rate.
 - Lodgement identity (legal name, ABN, contact) is read from the tenant's STP settings via `lodgingBusiness`; `taxObligationsStore.business` holds only registrations (branch, PRN, state client numbers), so the tenant's ABN exists once.
 - A pay line's payroll tax state is `stateOfLine`: explicit mapping, then the location record's address state, then the tenant home state.
+- Forgone leave penalties are priced by `forgonePenaltiesFromHours` from the resolved rule's penalties (rule → award library), and a rule's weekly cap limits only the percentage loading; leave taken and termination both go through `leaveLoadingAmount` so they cannot diverge.
+- Award lookup (`awardLeaveCatalogue`) is derived from the `australianAwards` library, never a second hand-kept list, so an award added to the library appears in the lookup with the same penalties the roster uses.
+- Every screen that opens the guided lodgement builds it with `lodgementSheets` (`activityStatementLodgement`, `payrollTaxLodgement`), so the Lodgements tab and the per-tax tabs show identical figures and checks.

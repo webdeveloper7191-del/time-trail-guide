@@ -16,9 +16,10 @@ import { toCsv } from '@/lib/payroll/payrollReports';
 import { formatAuDate, formatMoney } from './PayrollStatusPill';
 import { ObligationStatusPill, financialYearOptions } from './obligationStatus';
 import { RecordLodgementSheet } from './RecordLodgementSheet';
-import { ATO_PORTAL, lodgementChecks } from '@/lib/payroll/lodgementChecks';
+import { ATO_PORTAL } from '@/lib/payroll/lodgementChecks';
+import { activityStatementLodgement } from './lodgementSheets';
 import { payrollStore, usePayroll } from '@/lib/payroll/payrollStore';
-import { businessDetailIssues, lodgingBusiness, lodgingForLines } from '@/lib/payroll/businessTaxDetails';
+import { lodgingBusiness } from '@/lib/payroll/businessTaxDetails';
 import { BusinessTaxDetailsCard } from './BusinessTaxDetailsCard';
 
 export function ActivityStatementPanel({ runs }: { runs: PayRun[] }) {
@@ -182,21 +183,15 @@ export function ActivityStatementPanel({ runs }: { runs: PayRun[] }) {
         state public holidays and agent lodgement concessions are not applied. The statement is submitted in ATO Online services; lodgement records save in this browser only.
       </p>
 
-      <RecordLodgementSheet
-        open={!!recording} onClose={() => setRecording(null)}
-        title="Lodge activity statement" description={recording ? `${recording.period.label} · due ${formatAuDate(recording.period.dueDate)}` : ''}
-        portal={ATO_PORTAL} lodgingFor={lodgingForLines(business)} amountDue={recording?.totalPayable ?? 0}
-        figures={recording ? activityStatementWorksheet(recording).slice(1).map((r) => ({
-          field: String(r.field), label: String(r.label), value: r.field === 'T2' ? `${r.amount}%` : formatMoney(Number(r.amount)),
-        })) : []}
-        checks={recording ? lodgementChecks({
-          runs, start: recording.period.start, end: recording.period.end, today, journalPostings: state.journalPostings,
-          missingFigures: recording.instalmentIncomeMissing ? ['instalment income (T1)'] : [],
-          businessIssues: businessDetailIssues(business),
-        }) : []}
-        fingerprint={recording?.fingerprint ?? ''} existing={recording?.record}
-        onSave={(record) => taxObligationsStore.recordActivityStatement(recording!.period.key, record, today)}
-      />
+      {(() => {
+        const content = recording ? activityStatementLodgement(recording, { runs, today, business, journalPostings: state.journalPostings }) : null;
+        return (
+          <RecordLodgementSheet open={!!content} onClose={() => setRecording(null)}
+            title={content?.title ?? 'Lodge activity statement'} description={content?.description ?? ''} portal={content?.portal ?? ATO_PORTAL}
+            lodgingFor={content?.lodgingFor} amountDue={content?.amountDue ?? 0} figures={content?.figures ?? []} checks={content?.checks ?? []}
+            fingerprint={content?.fingerprint ?? ''} existing={content?.existing} onSave={(record) => content?.onSave(record)} />
+        );
+      })()}
     </div>
   );
 }

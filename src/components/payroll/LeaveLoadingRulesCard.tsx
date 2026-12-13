@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { Fragment, useState } from 'react';
+import { ChevronDown, ChevronRight, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -14,8 +14,10 @@ import { mockLocations } from '@/data/mockLocationData';
 import { payrollStore, usePayroll } from '@/lib/payroll/payrollStore';
 import { payrollLocations } from '@/lib/payroll/payrollTax';
 import {
-  DEFAULT_RULE_KEY, LEAVE_LOADING_METHOD_LABELS, LeaveLoadingMethod, LeaveLoadingOverride, LeaveLoadingRule, leaveLoadingRules,
+  DEFAULT_ORDINARY_WEEKLY_HOURS, DEFAULT_RULE_KEY, LEAVE_LOADING_METHOD_LABELS, LeaveLoadingMethod, LeaveLoadingOverride, LeaveLoadingRule,
+  PENALTY_FIELDS, leaveLoadingRules, rulePenalties,
 } from '@/lib/payroll/leaveLoadingRules';
+import { AwardLookupSheet } from './AwardLookupSheet';
 
 const methods = Object.keys(LEAVE_LOADING_METHOD_LABELS) as LeaveLoadingMethod[];
 const ALL = 'all';
@@ -28,6 +30,9 @@ export function LeaveLoadingRulesCard() {
   const customised = settings.leaveLoadingRules !== undefined;
   const [scope, setScope] = useState(ALL);
   const [newAward, setNewAward] = useState('');
+  const [lookupOpen, setLookupOpen] = useState(false);
+  const [expanded, setExpanded] = useState<string[]>([]);
+  const toggle = (id: string) => setExpanded((e) => (e.includes(id) ? e.filter((x) => x !== id) : [...e, id]));
 
   const locations = [...businessLocations.map((l) => ({ key: l.id, name: l.name }))];
   [...mockLocations.map((l) => ({ key: l.id, name: l.name })), ...payrollLocations(payrollStore.getRuns())].forEach((l) => { if (!locations.some((x) => x.key === l.key || x.name === l.name)) locations.push(l); });
@@ -85,7 +90,8 @@ export function LeaveLoadingRulesCard() {
               then choose a location to give it its own rate — for example where an enterprise agreement pays more at one site.
             </CardDescription>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <Button variant="outline" size="sm" onClick={() => setLookupOpen(true)}><Search className="h-4 w-4 mr-2" />Look up an award</Button>
             {customised && !location && (
               <Button variant="outline" size="sm" onClick={() => { payrollStore.updateSettings({ leaveLoadingRules: undefined }); toast.success('Award leave loading rules reset.'); }}>
                 <RotateCcw className="h-4 w-4 mr-2" />Reset to award defaults
@@ -130,12 +136,21 @@ export function LeaveLoadingRulesCard() {
                 const own = location ? overrides[r.id] : undefined;
                 const hasOwn = !!own && Object.keys(own).length > 0;
                 const shown = { ...r, ...own };
+                const penalties = rulePenalties(shown);
+                const isOpen = expanded.includes(r.id);
+                const summary = PENALTY_FIELDS.filter((f) => penalties[f.key] > 0).map((f) => `${f.label} +${penalties[f.key]}%`).join(' · ') || 'No penalties set';
                 return (
-                  <TableRow key={r.id} className={enabled ? '' : 'opacity-60'}>
+                  <Fragment key={r.id}>
+                  <TableRow className={enabled ? '' : 'opacity-60'}>
                     <TableCell className="min-w-[220px]">
                       <p className="text-sm font-medium">{r.awardName}</p>
                       <p className="text-xs text-muted-foreground">{r.awardCode}{r.note ? ` · ${r.note}` : ''}</p>
                       {location && <Badge variant={hasOwn ? 'default' : 'secondary'} className="mt-1 font-normal">{hasOwn ? `Own rate for ${location.name}` : 'Business-wide rate'}</Badge>}
+                      <Button variant="ghost" size="sm" className="mt-1 -ml-2 h-auto whitespace-normal px-2 py-1 text-left text-xs font-normal text-muted-foreground" aria-expanded={isOpen}
+                        aria-label={`Penalties and thresholds for ${r.awardName}`} onClick={() => toggle(r.id)}>
+                        {isOpen ? <ChevronDown className="h-3.5 w-3.5 mr-1 shrink-0" /> : <ChevronRight className="h-3.5 w-3.5 mr-1 shrink-0" />}
+                        Penalties: {summary}{shown.weeklyLoadingCap ? ` · cap $${shown.weeklyLoadingCap}/week` : ''}
+                      </Button>
                     </TableCell>
                     <TableCell>
                       <Input type="number" step="0.5" min="0" className="h-9 w-20" disabled={!enabled} aria-label={`Loading percentage for ${r.awardName}`}
@@ -153,6 +168,37 @@ export function LeaveLoadingRulesCard() {
                       )}
                     </TableCell>
                   </TableRow>
+                  {isOpen && (
+                    <TableRow className="bg-muted/40 hover:bg-muted/40">
+                      <TableCell colSpan={7}>
+                        <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                          {PENALTY_FIELDS.map((f) => (
+                            <div key={f.key} className="space-y-1">
+                              <Label htmlFor={`${r.id}-${f.key}`} className="text-xs">{f.label} penalty %</Label>
+                              <Input id={`${r.id}-${f.key}`} type="number" min="0" step="0.5" className="h-9" disabled={!enabled} value={penalties[f.key]}
+                                onChange={(e) => update(r, { penalties: { ...penalties, [f.key]: Math.max(0, Number(e.target.value)) } })} />
+                            </div>
+                          ))}
+                          <div className="space-y-1">
+                            <Label htmlFor={`${r.id}-cap`} className="text-xs">Loading cap per week ($)</Label>
+                            <Input id={`${r.id}-cap`} type="number" min="0" step="1" className="h-9" disabled={!enabled} placeholder="No cap" value={shown.weeklyLoadingCap || ''}
+                              onChange={(e) => update(r, { weeklyLoadingCap: Number(e.target.value) > 0 ? Number(e.target.value) : undefined })} />
+                          </div>
+                          <div className="space-y-1">
+                            <Label htmlFor={`${r.id}-hours`} className="text-xs">Ordinary hours per week</Label>
+                            <Input id={`${r.id}-hours`} type="number" min="1" step="0.5" className="h-9" disabled={!enabled} value={shown.ordinaryWeeklyHours ?? DEFAULT_ORDINARY_WEEKLY_HOURS}
+                              onChange={(e) => update(r, { ordinaryWeeklyHours: Number(e.target.value) > 0 ? Number(e.target.value) : undefined })} />
+                          </div>
+                        </div>
+                        <p className="mt-2 text-xs text-muted-foreground">
+                          Penalties are the extra percentage on the ordinary rate (a Saturday paid at 150% is 50). Under "Higher of loading or
+                          penalties" they are compared with the loading for the hours of leave that would have earned them. The cap limits the
+                          percentage loading for each week of leave and does not limit penalties.
+                        </p>
+                      </TableCell>
+                    </TableRow>
+                  )}
+                  </Fragment>
                 );
               })}
               <TableRow>
@@ -190,11 +236,13 @@ export function LeaveLoadingRulesCard() {
 
         <p className="text-xs text-muted-foreground">
           "Higher of loading or penalties" pays the weekend and shift penalties the employee would have earned instead of the percentage
-          when those are greater; you enter that amount when adding the leave payment to a pay run. An employee's location is the one on
+          when those are greater; when adding the leave payment to a pay run you enter the hours that would have earned each penalty
+          and they are priced from the award's penalties here. An employee's location is the one on
           their pay run line. The listed awards start at the usual 17.5% — replace them with the rates in your award or enterprise
           agreement, which can differ.
         </p>
       </CardContent>
+      <AwardLookupSheet open={lookupOpen} onClose={() => setLookupOpen(false)} />
     </Card>
   );
 }

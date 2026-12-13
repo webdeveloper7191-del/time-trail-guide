@@ -91,6 +91,10 @@ export interface PayRunAdjustment {
   loadingMethod?: 'loading_only' | 'greater_of_loading_or_penalties' | 'none';
   /** Weekend and shift penalties the employee would have earned had they worked the leave period. */
   forgonePenalties?: number;
+  /** Ordinary leave hours that would have fallen on each penalty, when the penalties were worked out from the award's rates. */
+  forgoneHours?: import('@/lib/payroll/leaveLoadingRules').ForgoneHours;
+  /** Most loading payable under the award's weekly cap, fixed when the adjustment was added; 0 means no cap. */
+  loadingCap?: number;
   /** Paid under the award's shiftworker rule. */
   shiftworker?: boolean;
 
@@ -112,6 +116,12 @@ export interface PayRunAdjustment {
   unusedAnnualLeaveHours?: number;
   /** Leave loading percentage on unused annual leave, fixed when the adjustment was added. */
   unusedLeaveLoadingPct?: number;
+  /** How loading on unused leave is worked out; absent on older adjustments, which pay the percentage. */
+  unusedLeaveLoadingMethod?: 'loading_only' | 'greater_of_loading_or_penalties' | 'none';
+  /** Penalties the employee would have earned had the unused leave been taken. */
+  unusedLeaveForgonePenalties?: number;
+  unusedLeaveForgoneHours?: import('@/lib/payroll/leaveLoadingRules').ForgoneHours;
+  unusedLeaveLoadingCap?: number;
   unusedLslHours?: number;
   paymentInLieuAmount?: number;
   redundancyAmount?: number;

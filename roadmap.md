@@ -46,3 +46,5 @@
 - [x] Payroll: live journal posting for Xero, MYOB, QuickBooks and Zoho Books through one shared flow (services verified locked; selection verified in preview; no live post exercised)
 - [ ] Payroll: link each accounting system — Xero and Zoho Books by connection card, MYOB and QuickBooks need the user's developer keys
 - [x] Payroll: leave loading resolves location → business award rate → default; lodgement uses the tenant's legal name and ABN and each location's own state (rule tests; screens checked in preview)
+- [x] Payroll: award penalties and thresholds in leave-loading rules (leave taken and termination), award lookup that fills a rule by award name, and one Lodgements screen for activity statements and payroll tax (7 rule tests; lookup, penalties-over-loading pay run and lodgement flows checked in preview)
+- [ ] Payroll: transmit activity statements from the app — blocked: needs registration as an ATO digital service provider; state payroll tax has no sending service

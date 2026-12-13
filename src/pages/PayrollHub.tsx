@@ -19,6 +19,7 @@ import { AccountingIntegrationsPanel } from '@/components/payroll/AccountingInte
 import { StpSummaryPanel } from '@/components/payroll/StpSummaryPanel';
 import { PayrollReportsPanel } from '@/components/payroll/PayrollReportsPanel';
 import { CompliancePanel } from '@/components/payroll/CompliancePanel';
+import { LodgementCentrePanel } from '@/components/payroll/LodgementCentrePanel';
 import { SuperPaymentsPanel } from '@/components/payroll/SuperPaymentsPanel';
 import { StpPayEventsPanel } from '@/components/payroll/StpPayEventsPanel';
 import { PayrollStatusPill, formatAuDate } from '@/components/payroll/PayrollStatusPill';
@@ -138,6 +139,7 @@ export default function PayrollHub() {
               <TabsTrigger value="compliance">Compliance</TabsTrigger>
               <TabsTrigger value="super">Super</TabsTrigger>
               <TabsTrigger value="stp">Single Touch Payroll</TabsTrigger>
+              <TabsTrigger value="lodgements">Lodgements</TabsTrigger>
               <TabsTrigger value="payg">PAYG &amp; activity statement</TabsTrigger>
               <TabsTrigger value="payroll-tax">Payroll tax</TabsTrigger>
               <TabsTrigger value="eofy">Year-end & tax</TabsTrigger>
@@ -232,6 +234,10 @@ export default function PayrollHub() {
             <TabsContent value="stp" className="mt-4 space-y-6">
               <StpPayEventsPanel runs={runs} onOpenYearEnd={() => setTab('eofy')} />
               <StpSummaryPanel runs={runs} />
+            </TabsContent>
+
+            <TabsContent value="lodgements" className="mt-4">
+              <LodgementCentrePanel runs={runs} onOpenTab={setTab} />
             </TabsContent>
 
             <TabsContent value="payg" className="mt-4">

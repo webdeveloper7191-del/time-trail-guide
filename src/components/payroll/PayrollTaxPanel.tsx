@@ -17,9 +17,10 @@ import { toCsv } from '@/lib/payroll/payrollReports';
 import { formatAuDate, formatMoney } from './PayrollStatusPill';
 import { ObligationStatusPill, financialYearOptions } from './obligationStatus';
 import { RecordLodgementSheet } from './RecordLodgementSheet';
-import { REVENUE_PORTALS, lodgementChecks } from '@/lib/payroll/lodgementChecks';
+import { REVENUE_PORTALS } from '@/lib/payroll/lodgementChecks';
+import { payrollTaxAmountDue, payrollTaxLodgement } from './lodgementSheets';
 import { payrollStore, usePayroll } from '@/lib/payroll/payrollStore';
-import { businessDetailIssues, lodgingBusiness, lodgingForLines } from '@/lib/payroll/businessTaxDetails';
+import { lodgingBusiness } from '@/lib/payroll/businessTaxDetails';
 import { BusinessTaxDetailsCard } from './BusinessTaxDetailsCard';
 
 const selectClass = 'rounded-md border bg-background p-2 text-sm';
@@ -53,7 +54,7 @@ export function PayrollTaxPanel({ runs }: { runs: PayRun[] }) {
     if (value.trim() === '' || Number(value) < 0) delete next[state]; else next[state] = Number(value);
     save(() => taxObligationsStore.updatePayrollTax({ [field]: next }));
   };
-  const amountDue = (r: PayrollTaxReturn) => (r.kind === 'annual' ? r.balance ?? 0 : r.tax);
+  const amountDue = payrollTaxAmountDue;
   const download = () => {
     downloadFile(toCsv(returns.map((r) => ({
       state: r.state, period: r.label, due: r.dueDate, taxableWages: r.wages.toFixed(2), deduction: r.deduction.toFixed(2), ratePercent: r.rate,
@@ -224,24 +225,15 @@ export function PayrollTaxPanel({ runs }: { runs: PayRun[] }) {
         payrolls are not calculated. Due dates are the standard dates and can differ by revenue office. Records save in this browser only.
       </p>
 
-      <RecordLodgementSheet
-        open={!!recording} onClose={() => setRecording(null)}
-        title="Lodge payroll tax return" description={recording ? `${recording.state} · ${recording.label} · due ${formatAuDate(recording.dueDate)}` : ''}
-        portal={REVENUE_PORTALS[state]} lodgingFor={lodgingForLines(business, state)} amountDue={recording ? amountDue(recording) : 0}
-        figures={recording ? [
-          { label: 'Taxable wages', value: formatMoney(recording.wages) },
-          { label: 'Deduction', value: formatMoney(recording.deduction) },
-          { label: 'Rate', value: `${recording.rate}%` },
-          { label: 'Payroll tax', value: formatMoney(recording.tax) },
-          ...(recording.kind === 'annual' ? [
-            { label: 'Tax on monthly returns', value: formatMoney(recording.periodicTax ?? 0) },
-            { label: (recording.balance ?? 0) >= 0 ? 'Balance payable' : 'Refund due', value: formatMoney(Math.abs(recording.balance ?? 0)) },
-          ] : []),
-        ] : []}
-        checks={recording ? lodgementChecks({ runs, start: recording.start, end: recording.end, today, journalPostings: store.journalPostings, businessIssues: businessDetailIssues(business, recording.state) }) : []}
-        fingerprint={recording?.fingerprint ?? ''} existing={recording?.record}
-        onSave={(record) => taxObligationsStore.recordPayrollTaxReturn(recording!.key, record, today)}
-      />
+      {(() => {
+        const content = recording ? payrollTaxLodgement(recording, { runs, today, business, journalPostings: store.journalPostings }) : null;
+        return (
+          <RecordLodgementSheet open={!!content} onClose={() => setRecording(null)}
+            title={content?.title ?? 'Lodge payroll tax return'} description={content?.description ?? ''} portal={content?.portal ?? REVENUE_PORTALS[state]}
+            lodgingFor={content?.lodgingFor} amountDue={content?.amountDue ?? 0} figures={content?.figures ?? []} checks={content?.checks ?? []}
+            fingerprint={content?.fingerprint ?? ''} existing={content?.existing} onSave={(record) => content?.onSave(record)} />
+        );
+      })()}
     </div>
   );
 }

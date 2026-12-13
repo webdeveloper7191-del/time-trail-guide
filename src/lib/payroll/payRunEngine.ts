@@ -1,5 +1,5 @@
 import { Timesheet, ClockEntry } from '@/types/timesheet';
-import { leaveLoadingAmount, resolveLeaveLoading } from './leaveLoadingRules';
+import { leaveLoadingAmount, loadingCapFor, resolveLeaveLoading } from './leaveLoadingRules';
 import { calculateAllowanceTotal } from '@/types/allowances';
 import { StaffMember } from '@/types/staff';
 import { getDayType } from '@/lib/awardInterpreter';
@@ -319,7 +319,8 @@ export function adjustmentComponents(
     const loadingPct = adj.loadingPct ?? (isAnnual && resolved.payOnLeaveTaken ? resolved.loadingPct : 0);
     const method = adj.loadingMethod ?? (loadingPct > 0 ? resolved.method : 'none');
     const loading = isAnnual
-      ? leaveLoadingAmount(amount, loadingPct, loadingPct > 0 || (adj.forgonePenalties ?? 0) > 0 ? method : 'none', adj.forgonePenalties)
+      ? leaveLoadingAmount(amount, loadingPct, loadingPct > 0 || (adj.forgonePenalties ?? 0) > 0 ? method : 'none', adj.forgonePenalties,
+        adj.loadingCap ?? loadingCapFor(hours, resolved))
       : { amount: 0, basis: 'none' as const };
     if (loading.amount > 0) {
       out.push({
@@ -386,11 +387,14 @@ export function adjustmentComponents(
   const annualHours = adj.unusedAnnualLeaveHours ?? 0;
   if (annualHours > 0) {
     const base = round2(annualHours * rate);
-    const amount = round2(base + pct(base, loadingPct));
+    const termMethod = loadingPct > 0 || (adj.unusedLeaveForgonePenalties ?? 0) > 0 ? adj.unusedLeaveLoadingMethod ?? 'loading_only' : 'none';
+    const onUnused = leaveLoadingAmount(base, loadingPct, termMethod, adj.unusedLeaveForgonePenalties,
+      adj.unusedLeaveLoadingCap ?? loadingCapFor(annualHours, termLoading));
+    const amount = round2(base + onUnused.amount);
     out.push({
       id: `${adj.id}-unused-al`,
       kind: 'termination',
-      label: `Unused annual leave${loadingPct ? ` (incl. ${loadingPct}% loading)` : ''}`,
+      label: `Unused annual leave${onUnused.basis === 'penalties' ? ` (incl. penalties in place of ${loadingPct}% loading)` : onUnused.amount > 0 ? ` (incl. ${loadingPct}% loading)` : ''}`,
       units: annualHours,
       rate,
       amount,
