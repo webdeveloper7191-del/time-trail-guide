@@ -17,14 +17,19 @@ import { formatAuDate, formatMoney } from './PayrollStatusPill';
 import { ObligationStatusPill, financialYearOptions } from './obligationStatus';
 import { RecordLodgementSheet } from './RecordLodgementSheet';
 import { ATO_PORTAL, lodgementChecks } from '@/lib/payroll/lodgementChecks';
+import { payrollStore, usePayroll } from '@/lib/payroll/payrollStore';
+import { businessDetailIssues, lodgingBusiness, lodgingForLines } from '@/lib/payroll/businessTaxDetails';
+import { BusinessTaxDetailsCard } from './BusinessTaxDetailsCard';
 
 export function ActivityStatementPanel({ runs }: { runs: PayRun[] }) {
+  usePayroll();
   const state = useTaxObligations();
   const today = todayIso();
   const current = financialYearOf(today);
   const [fyStart, setFyStart] = useState(current.start);
   const [recording, setRecording] = useState<ActivityStatement | null>(null);
   const payg = state.payg;
+  const business = lodgingBusiness(state.business, payrollStore.getStpSettings());
   const years = financialYearOptions(current.start, runs.map((r) => financialYearOf(r.paymentDate).start));
   const statements = statementPeriods(fyStart, payg.withholdingCycle)
     .map((p) => buildActivityStatement(runs, p, payg, state.activityStatements[p.key], today));
@@ -73,6 +78,8 @@ export function ActivityStatementPanel({ runs }: { runs: PayRun[] }) {
           </div>
         </CardContent>
       </Card>
+
+      <BusinessTaxDetailsCard />
 
       <Card>
         <CardHeader>
@@ -178,13 +185,14 @@ export function ActivityStatementPanel({ runs }: { runs: PayRun[] }) {
       <RecordLodgementSheet
         open={!!recording} onClose={() => setRecording(null)}
         title="Lodge activity statement" description={recording ? `${recording.period.label} · due ${formatAuDate(recording.period.dueDate)}` : ''}
-        portal={ATO_PORTAL} amountDue={recording?.totalPayable ?? 0}
+        portal={ATO_PORTAL} lodgingFor={lodgingForLines(business)} amountDue={recording?.totalPayable ?? 0}
         figures={recording ? activityStatementWorksheet(recording).slice(1).map((r) => ({
           field: String(r.field), label: String(r.label), value: r.field === 'T2' ? `${r.amount}%` : formatMoney(Number(r.amount)),
         })) : []}
         checks={recording ? lodgementChecks({
           runs, start: recording.period.start, end: recording.period.end, today, journalPostings: state.journalPostings,
           missingFigures: recording.instalmentIncomeMissing ? ['instalment income (T1)'] : [],
+          businessIssues: businessDetailIssues(business),
         }) : []}
         fingerprint={recording?.fingerprint ?? ''} existing={recording?.record}
         onSave={(record) => taxObligationsStore.recordActivityStatement(recording!.period.key, record, today)}

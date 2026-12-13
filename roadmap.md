@@ -45,3 +45,4 @@
 - [ ] Payroll: approve the first payroll admin — waiting on the user's email; then post one pay run to confirm
 - [x] Payroll: live journal posting for Xero, MYOB, QuickBooks and Zoho Books through one shared flow (services verified locked; selection verified in preview; no live post exercised)
 - [ ] Payroll: link each accounting system — Xero and Zoho Books by connection card, MYOB and QuickBooks need the user's developer keys
+- [x] Payroll: leave loading resolves location → business award rate → default; lodgement uses the tenant's legal name and ABN and each location's own state (rule tests; screens checked in preview)

@@ -51,6 +51,20 @@ export interface LedgerAccounts {
   payrollTaxExpense: string;
 }
 
+/**
+ * Lodgement registrations that sit beside the tenant's business identity.
+ * The legal name, ABN and contact are the tenant's own, held once in the
+ * payroll Single Touch Payroll set-up, and are never copied here.
+ */
+export interface BusinessTaxDetails {
+  /** GST branch number, only for businesses the ATO has registered with branches. */
+  branchNumber: string;
+  /** ATO payment reference number (PRN) printed on the activity statement. */
+  atoPaymentReference: string;
+  /** Payroll tax client or registration number per state. */
+  payrollTaxClientNumbers: Partial<Record<AuState, string>>;
+}
+
 export interface LodgementRecord {
   lodgedOn: string;
   /** Date the amount was paid, when it has been. */
@@ -78,6 +92,7 @@ export interface JournalPostingRecord {
 }
 
 export interface TaxObligationsState {
+  business: BusinessTaxDetails;
   payg: PaygSettings;
   payrollTax: PayrollTaxSettings;
   accounts: LedgerAccounts;
@@ -92,6 +107,7 @@ export interface TaxObligationsState {
 const KEY = 'payroll:taxObligations.v1';
 
 const empty = (): TaxObligationsState => ({
+  business: { branchNumber: '', atoPaymentReference: '', payrollTaxClientNumbers: {} },
   payg: { withholdingCycle: 'quarterly', instalmentMethod: 'none', instalmentRatePct: 0, instalmentAmount: 0, instalmentIncome: {} },
   payrollTax: { defaultState: 'NSW', locationStates: {}, otherAustralianWages: {}, monthlyDeduction: {}, rateOverride: {}, thresholdOverride: {} },
   accounts: { platform: 'xero', superPayable: '827', deductionsPayable: '814', bank: '090', payrollTaxExpense: '483' },
@@ -108,6 +124,7 @@ function load(): TaxObligationsState {
       const saved = JSON.parse(raw) as Partial<TaxObligationsState>;
       return {
         ...base, ...saved,
+        business: { ...base.business, ...saved.business },
         payg: { ...base.payg, ...saved.payg },
         payrollTax: { ...base.payrollTax, ...saved.payrollTax },
         accounts: { ...base.accounts, ...saved.accounts },
@@ -148,6 +165,7 @@ export const taxObligationsStore = {
   },
   getSnapshot: () => state,
 
+  updateBusiness(patch: Partial<BusinessTaxDetails>) { commit({ ...state, business: { ...state.business, ...patch } }); },
   updatePayg(patch: Partial<PaygSettings>) { commit({ ...state, payg: { ...state.payg, ...patch } }); },
   setInstalmentIncome(quarterKey: string, amount: number) {
     if (!Number.isFinite(amount) || amount < 0) throw new Error('Instalment income cannot be negative.');

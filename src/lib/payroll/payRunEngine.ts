@@ -315,7 +315,7 @@ export function adjustmentComponents(
       stpCode: adj.leaveTypeCode ? `PaidLeave-${adj.leaveTypeCode}` : 'PaidLeave',
     });
     const isAnnual = !adj.leaveTypeCode || adj.leaveTypeCode === 'AL';
-    const resolved = resolveLeaveLoading(line.awardName, settings, { shiftworker: adj.shiftworker });
+    const resolved = resolveLeaveLoading(line.awardName, settings, { shiftworker: adj.shiftworker, location: line });
     const loadingPct = adj.loadingPct ?? (isAnnual && resolved.payOnLeaveTaken ? resolved.loadingPct : 0);
     const method = adj.loadingMethod ?? (loadingPct > 0 ? resolved.method : 'none');
     const loading = isAnnual
@@ -380,7 +380,7 @@ export function adjustmentComponents(
   // Termination pay
   const leaveTaxRate = settings.terminationLeaveTaxRate;
   const etpRate = settings.etpTaxRate;
-  const termLoading = resolveLeaveLoading(line.awardName, settings, { shiftworker: adj.shiftworker });
+  const termLoading = resolveLeaveLoading(line.awardName, settings, { shiftworker: adj.shiftworker, location: line });
   const loadingPct = adj.unusedLeaveLoadingPct ?? (termLoading.payOnTermination ? termLoading.loadingPct : 0);
 
   const annualHours = adj.unusedAnnualLeaveHours ?? 0;

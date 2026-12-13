@@ -65,7 +65,7 @@ export function PayRunAdjustmentSheet({ run, line, open, onClose }: Props) {
 
   if (!line) return null;
 
-  const rule = resolveLeaveLoading(line.awardName, settings, { shiftworker });
+  const rule = resolveLeaveLoading(line.awardName, settings, { shiftworker, location: line });
   const isAnnual = leaveTypeCode === 'AL';
   const payLoading = loading && isAnnual && rule.payOnLeaveTaken;
   const greaterOf = rule.method === 'greater_of_loading_or_penalties';
@@ -73,7 +73,7 @@ export function PayRunAdjustmentSheet({ run, line, open, onClose }: Props) {
   const loadingDue = payLoading
     ? leaveLoadingAmount(leaveBase, rule.loadingPct, rule.method, greaterOf ? penalties : 0)
     : { amount: 0, basis: 'none' as const };
-  const ruleSource = rule.source === 'award' ? rule.awardName : 'Business default (no award rule)';
+  const ruleSource = `${rule.source === 'award' ? rule.awardName : 'Business default (no award rule)'}${rule.locationOverride && line.locationName ? ` · rate for ${line.locationName}` : ''}`;
 
   const existing = (run.adjustments ?? []).filter((a) => a.lineId === line.id || a.staffId === line.staffId);
 

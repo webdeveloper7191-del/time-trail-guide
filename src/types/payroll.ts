@@ -367,6 +367,8 @@ export interface PayrollSettings {
   useAwardLeaveLoading?: boolean;
   /** Award leave loading rules; unset uses the built-in defaults. */
   leaveLoadingRules?: import('@/lib/payroll/leaveLoadingRules').LeaveLoadingRule[];
+  /** Location id or name → award rule id (or 'default') → that location's own leave loading. */
+  leaveLoadingByLocation?: Record<string, Record<string, import('@/lib/payroll/leaveLoadingRules').LeaveLoadingOverride>>;
   /** Flat withholding rate on unused annual/LSL paid on termination (schedule 7). */
   terminationLeaveTaxRate: number;
   /** Flat withholding rate on the taxable component of an ETP under the cap. */

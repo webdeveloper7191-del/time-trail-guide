@@ -61,7 +61,28 @@ export const DEFAULT_LEAVE_LOADING_RULES: LeaveLoadingRule[] = [
   rule('social-2020', 'MA000100', 'Social, Community, Home Care and Disability Services Industry Award 2010', ['social, community', 'schads', 'disability services'], 'loading_only', GREATER),
 ];
 
+/** Fields of a rule a location can set for itself. */
+export type LeaveLoadingOverride = Partial<Pick<LeaveLoadingRule, 'loadingPct' | 'method' | 'shiftworkerMethod' | 'payOnLeaveTaken' | 'payOnTermination'>>;
+
+/** Key in a location's overrides for employees without an award rule; only the percentage applies. */
+export const DEFAULT_RULE_KEY = 'default';
+
+export interface LeaveLoadingLocation { locationId?: string; locationName?: string }
+
+/** A location's own setting for a rule (by award rule id, or DEFAULT_RULE_KEY), looked up by location id then name. */
+export function locationLeaveLoadingOverride(
+  location: LeaveLoadingLocation | undefined, ruleKey: string, settings: PayrollSettings,
+): LeaveLoadingOverride | undefined {
+  const all = settings.leaveLoadingByLocation;
+  if (!all || !location) return undefined;
+  const forLocation = (location.locationId && all[location.locationId]) || (location.locationName && all[location.locationName]) || undefined;
+  const found = forLocation?.[ruleKey];
+  return found && Object.keys(found).length ? found : undefined;
+}
+
 export interface ResolvedLeaveLoading {
+  /** The location has its own rate for this rule. */
+  locationOverride: boolean;
   source: 'award' | 'default';
   ruleId?: string;
   awardName?: string;
@@ -83,25 +104,34 @@ export function findLeaveLoadingRule(awardName: string | undefined, settings: Pa
   return leaveLoadingRules(settings).find((r) => r.awardName.toLowerCase() === name || r.match.some((m) => name.includes(m)));
 }
 
-/** The loading rule for an employee: their award's rule when one matches, otherwise the business default. */
+/**
+ * The loading rule for an employee: their award's rule when one matches,
+ * otherwise the business default. A rate set for the employee's location
+ * replaces the business-wide one, field by field.
+ */
 export function resolveLeaveLoading(
   awardName: string | undefined,
   settings: PayrollSettings,
-  opts: { shiftworker?: boolean } = {},
+  opts: { shiftworker?: boolean; location?: LeaveLoadingLocation } = {},
 ): ResolvedLeaveLoading {
-  const found = findLeaveLoadingRule(awardName, settings);
-  if (!found) {
+  const base = findLeaveLoadingRule(awardName, settings);
+  if (!base) {
+    const override = locationLeaveLoadingOverride(opts.location, DEFAULT_RULE_KEY, settings);
     return {
+      locationOverride: override?.loadingPct !== undefined,
       source: 'default',
-      loadingPct: settings.annualLeaveLoadingPct,
+      loadingPct: override?.loadingPct ?? settings.annualLeaveLoadingPct,
       method: 'loading_only',
       shiftworkerDiffers: false,
       payOnLeaveTaken: settings.payLeaveLoadingOnLeaveTaken,
       payOnTermination: settings.payLeaveLoadingOnTermination,
     };
   }
+  const override = locationLeaveLoadingOverride(opts.location, base.id, settings);
+  const found = { ...base, ...override };
   const method = opts.shiftworker ? found.shiftworkerMethod : found.method;
   return {
+    locationOverride: !!override,
     source: 'award',
     ruleId: found.id,
     awardName: found.awardName,

@@ -38,3 +38,6 @@
 - Payroll edge functions (the `*-post-journal` functions and `payroll-archive`) call `requirePayrollAdmin` from `_shared/payrollAuth.ts` first; roles live in `public.user_roles` and are checked with the caller's token, because these endpoints expose payroll data and write to real books.
 - Live journal posting claims a row in `payroll_journal_postings` before calling the accounting system and the browser only mirrors those rows into `taxObligationsStore`, so a pay run cannot be posted twice and the server stays the source of truth.
 - Lodgement readiness comes from `lodgementChecks` (period ended, runs approved, figures complete block; books mismatch warns); lodgement is submitted in the official portal and screens never claim transmission.
+- Leave loading resolves location override → tenant award rule → business default inside `resolveLeaveLoading` (callers pass the pay line as `location`), so pay runs, termination pay and leave liability cannot disagree on a site's rate.
+- Lodgement identity (legal name, ABN, contact) is read from the tenant's STP settings via `lodgingBusiness`; `taxObligationsStore.business` holds only registrations (branch, PRN, state client numbers), so the tenant's ABN exists once.
+- A pay line's payroll tax state is `stateOfLine`: explicit mapping, then the location record's address state, then the tenant home state.

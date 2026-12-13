@@ -8,7 +8,7 @@ import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { PayRun } from '@/types/payroll';
 import {
-  PayrollTaxReturn, buildPayrollTaxReturns, payrollLocations, payrollTaxSchedule, payrollTaxScheduleSet, taxableWagesByState,
+  PayrollTaxReturn, buildPayrollTaxReturns, locationRecordState, payrollLocations, payrollTaxSchedule, payrollTaxScheduleSet, taxableWagesByState,
 } from '@/lib/payroll/payrollTax';
 import { AU_STATES, AuState, taxObligationsStore, useTaxObligations } from '@/lib/payroll/taxObligationsStore';
 import { financialYearOf, todayIso } from '@/lib/payroll/statutoryRates';
@@ -18,12 +18,17 @@ import { formatAuDate, formatMoney } from './PayrollStatusPill';
 import { ObligationStatusPill, financialYearOptions } from './obligationStatus';
 import { RecordLodgementSheet } from './RecordLodgementSheet';
 import { REVENUE_PORTALS, lodgementChecks } from '@/lib/payroll/lodgementChecks';
+import { payrollStore, usePayroll } from '@/lib/payroll/payrollStore';
+import { businessDetailIssues, lodgingBusiness, lodgingForLines } from '@/lib/payroll/businessTaxDetails';
+import { BusinessTaxDetailsCard } from './BusinessTaxDetailsCard';
 
 const selectClass = 'rounded-md border bg-background p-2 text-sm';
 
 export function PayrollTaxPanel({ runs }: { runs: PayRun[] }) {
+  usePayroll();
   const store = useTaxObligations();
   const settings = store.payrollTax;
+  const business = lodgingBusiness(store.business, payrollStore.getStpSettings());
   const today = todayIso();
   const current = financialYearOf(today);
   const [fyStart, setFyStart] = useState(current.start);
@@ -107,15 +112,17 @@ export function PayrollTaxPanel({ runs }: { runs: PayRun[] }) {
         </CardContent>
       </Card>
 
+      <BusinessTaxDetailsCard state={state} />
+
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Where wages are taxed</CardTitle>
-            <CardDescription>Wages are taxed in the state where the work is done. Set the state for each location on your pay runs.</CardDescription>
+            <CardDescription>Wages are taxed in the state where the work is done. Each location uses the state on its own address; locations without one use the business's home state. Choose a state here only to correct one.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="flex items-center justify-between gap-3">
-              <Label htmlFor="ptax-default-state">Default state (locations not listed)</Label>
+              <Label htmlFor="ptax-default-state">Business's home state (locations with no state on their address)</Label>
               <select id="ptax-default-state" className={selectClass} value={settings.defaultState}
                 onChange={(e) => save(() => taxObligationsStore.updatePayrollTax({ defaultState: e.target.value as AuState }))}>
                 {AU_STATES.map((s) => <option key={s} value={s}>{s}</option>)}
@@ -131,7 +138,7 @@ export function PayrollTaxPanel({ runs }: { runs: PayRun[] }) {
                     if (e.target.value) next[l.key] = e.target.value as AuState; else delete next[l.key];
                     save(() => taxObligationsStore.updatePayrollTax({ locationStates: next }));
                   }}>
-                  <option value="">Default ({settings.defaultState})</option>
+                  <option value="">{locationRecordState({ locationId: l.key, locationName: l.name }) ? `From location address (${locationRecordState({ locationId: l.key, locationName: l.name })})` : `Business's home state (${settings.defaultState})`}</option>
                   {AU_STATES.map((s) => <option key={s} value={s}>{s}</option>)}
                 </select>
               </div>
@@ -220,7 +227,7 @@ export function PayrollTaxPanel({ runs }: { runs: PayRun[] }) {
       <RecordLodgementSheet
         open={!!recording} onClose={() => setRecording(null)}
         title="Lodge payroll tax return" description={recording ? `${recording.state} · ${recording.label} · due ${formatAuDate(recording.dueDate)}` : ''}
-        portal={REVENUE_PORTALS[state]} amountDue={recording ? amountDue(recording) : 0}
+        portal={REVENUE_PORTALS[state]} lodgingFor={lodgingForLines(business, state)} amountDue={recording ? amountDue(recording) : 0}
         figures={recording ? [
           { label: 'Taxable wages', value: formatMoney(recording.wages) },
           { label: 'Deduction', value: formatMoney(recording.deduction) },
@@ -231,7 +238,7 @@ export function PayrollTaxPanel({ runs }: { runs: PayRun[] }) {
             { label: (recording.balance ?? 0) >= 0 ? 'Balance payable' : 'Refund due', value: formatMoney(Math.abs(recording.balance ?? 0)) },
           ] : []),
         ] : []}
-        checks={recording ? lodgementChecks({ runs, start: recording.start, end: recording.end, today, journalPostings: store.journalPostings }) : []}
+        checks={recording ? lodgementChecks({ runs, start: recording.start, end: recording.end, today, journalPostings: store.journalPostings, businessIssues: businessDetailIssues(business, recording.state) }) : []}
         fingerprint={recording?.fingerprint ?? ''} existing={recording?.record}
         onSave={(record) => taxObligationsStore.recordPayrollTaxReturn(recording!.key, record, today)}
       />

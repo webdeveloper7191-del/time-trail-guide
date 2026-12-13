@@ -21,6 +21,8 @@ interface Props {
   description: string;
   /** Official portal where the return is submitted. */
   portal: LodgementPortal;
+  /** Business details the return is lodged for. */
+  lodgingFor?: { label: string; value: string }[];
   /** Figures to enter in the portal, in form order. */
   figures: LodgementFigure[];
   checks: LodgementCheck[];
@@ -50,7 +52,7 @@ const Step = ({ n, title, children }: { n: number; title: string; children: Reac
  * the official portal, then save the receipt and payment. The return itself is
  * submitted in the portal — only registered sending services can transmit it.
  */
-export function RecordLodgementSheet({ open, onClose, title, description, portal, figures, checks, amountDue, fingerprint, existing, onSave }: Props) {
+export function RecordLodgementSheet({ open, onClose, title, description, portal, lodgingFor = [], figures, checks, amountDue, fingerprint, existing, onSave }: Props) {
   const today = todayIso();
   const [declared, setDeclared] = useState(false);
   const [lodgedOn, setLodgedOn] = useState(today);
@@ -102,6 +104,22 @@ export function RecordLodgementSheet({ open, onClose, title, description, portal
         </Step>
 
         <Step n={2} title="Figures for the return">
+          {lodgingFor.length > 0 && (
+            <div className="rounded-lg border bg-muted/40 px-3 py-2">
+              <p className="text-xs font-medium text-muted-foreground">Lodging for</p>
+              <dl className="mt-1 space-y-1">
+                {lodgingFor.map((l) => (
+                  <div key={l.label} className="flex items-center justify-between gap-3 text-sm">
+                    <dt className="text-muted-foreground">{l.label}</dt>
+                    <dd className="flex items-center gap-1 text-right font-medium">
+                      {l.value}
+                      <Button type="button" variant="ghost" size="icon" className="h-7 w-7" aria-label={`Copy ${l.label}`} onClick={() => copy(l.value)}><Copy className="h-3.5 w-3.5" /></Button>
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          )}
           <div className="rounded-lg border divide-y">
             {figures.map((f) => (
               <div key={`${f.field}-${f.label}`} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">

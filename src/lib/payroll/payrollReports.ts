@@ -154,12 +154,13 @@ export function buildLiabilities(runs: PayRun[], f: ReportFilter = {}): Liabilit
 export function buildLeaveLiability(runs: PayRun[], settings: PayrollSettings = defaultPayrollSettings): LeaveLiabilityRow[] {
   const rateByStaff = new Map<string, number>();
   const awardByStaff = new Map<string, string | undefined>();
+  const locationByStaff = new Map<string, { locationId?: string; locationName?: string }>();
   runs.filter((r) => (r.status === 'approved' || r.status === 'posted') && !r.reversedAt && !r.reversalOfRunId)
     .sort((a, b) => a.paymentDate.localeCompare(b.paymentDate) || a.createdAt.localeCompare(b.createdAt))
-    .forEach((r) => r.lines.filter((l) => !l.excluded).forEach((l) => { if (l.baseRate > 0) { rateByStaff.set(l.staffId, l.baseRate); awardByStaff.set(l.staffId, l.awardName); } }));
+    .forEach((r) => r.lines.filter((l) => !l.excluded).forEach((l) => { if (l.baseRate > 0) { rateByStaff.set(l.staffId, l.baseRate); awardByStaff.set(l.staffId, l.awardName); locationByStaff.set(l.staffId, { locationId: l.locationId, locationName: l.locationName }); } }));
   return leaveBalanceStore.allBalances().map((b) => {
     const hourlyRate = rateByStaff.get(b.staffId) ?? 0;
-    const rule = resolveLeaveLoading(awardByStaff.get(b.staffId), settings);
+    const rule = resolveLeaveLoading(awardByStaff.get(b.staffId), settings, { location: locationByStaff.get(b.staffId) });
     const loadingPct = rule.payOnTermination ? rule.loadingPct : 0;
     const annualBaseLiability = round2(b.annual * hourlyRate);
     const annualLoadingLiability = round2(annualBaseLiability * loadingPct / 100);

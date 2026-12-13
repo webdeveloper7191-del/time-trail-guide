@@ -1,3 +1,4 @@
+import { mockLocations } from '@/data/mockLocationData';
 import { PayRun } from '@/types/payroll';
 import { addDays } from './paydaySuper';
 import { nextBusinessDay } from './activityStatement';
@@ -118,9 +119,24 @@ export function annualPayrollTax(s: PayrollTaxSchedule, stateWages: number, aust
 
 const isFinal = (r: PayRun) => r.status === 'approved' || r.status === 'posted';
 
+const STATE_NAMES: Record<string, AuState> = {
+  'new south wales': 'NSW', victoria: 'VIC', queensland: 'QLD', 'south australia': 'SA', 'western australia': 'WA',
+  tasmania: 'TAS', 'northern territory': 'NT', 'australian capital territory': 'ACT',
+};
+
+/** The state on a location's own record (its address), when the location is known and its state is Australian. */
+export function locationRecordState(location: { locationId?: string; locationName?: string }): AuState | undefined {
+  const record = mockLocations.find((l) => l.id === location.locationId || (!!location.locationName && l.name === location.locationName));
+  const raw = record?.address.state?.trim();
+  if (!raw) return undefined;
+  return AU_STATES.find((s) => s === raw.toUpperCase()) ?? STATE_NAMES[raw.toLowerCase()];
+}
+
+/** A pay line's state: the state chosen for its location here, else the location's own address, else the business's home state. */
 export function stateOfLine(line: { locationId?: string; locationName?: string }, settings: PayrollTaxSettings): AuState {
   return (line.locationId && settings.locationStates[line.locationId])
     || (line.locationName && settings.locationStates[line.locationName])
+    || locationRecordState(line)
     || settings.defaultState;
 }
 

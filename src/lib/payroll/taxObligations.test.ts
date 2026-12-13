@@ -3,7 +3,7 @@ import { PayRun, PayRunLine, defaultMappings, defaultPayrollSettings } from '@/t
 import { leaveLoadingAmount, resolveLeaveLoading } from './leaveLoadingRules';
 import { adjustmentComponents } from './payRunEngine';
 import { buildActivityStatement, statementPeriods, withholdingTotals } from './activityStatement';
-import { annualDeduction, annualPayrollTax, buildPayrollTaxReturns, payrollTaxSchedule, taxableWagesByState } from './payrollTax';
+import { annualDeduction, annualPayrollTax, buildPayrollTaxReturns, payrollTaxSchedule, stateOfLine, taxableWagesByState } from './payrollTax';
 import { booksStatus, buildLedgerEntries, buildPayRunJournal, buildTrialBalance, journalFingerprint } from './payrollJournal';
 import { taxObligationsStore } from './taxObligationsStore';
 
@@ -34,6 +34,20 @@ describe('award leave loading', () => {
     const custom = { ...settings, annualLeaveLoadingPct: 20, payLeaveLoadingOnTermination: false };
     expect(resolveLeaveLoading(undefined, custom)).toMatchObject({ source: 'default', loadingPct: 20, payOnTermination: false });
     expect(resolveLeaveLoading('General Retail Industry Award 2020', { ...custom, useAwardLeaveLoading: false }).source).toBe('default');
+  });
+
+  it('uses a location\'s own rate ahead of the business-wide award rate', () => {
+    const retail = 'General Retail Industry Award 2020';
+    const local = { ...settings, annualLeaveLoadingPct: 17.5, leaveLoadingByLocation: { loc1: { 'retail-2020': { loadingPct: 20 }, default: { loadingPct: 15 } }, 'Harbour store': { 'retail-2020': { method: 'loading_only' as const } } } };
+    expect(resolveLeaveLoading(retail, local, { location: { locationId: 'loc1' } })).toMatchObject({ loadingPct: 20, method: 'greater_of_loading_or_penalties', locationOverride: true });
+    expect(resolveLeaveLoading(retail, local, { location: { locationId: 'loc2' } })).toMatchObject({ loadingPct: 17.5, locationOverride: false });
+    expect(resolveLeaveLoading(retail, local, { location: { locationName: 'Harbour store' } })).toMatchObject({ loadingPct: 17.5, method: 'loading_only', locationOverride: true });
+    expect(resolveLeaveLoading(undefined, local, { location: { locationId: 'loc1' } })).toMatchObject({ source: 'default', loadingPct: 15, locationOverride: true });
+    expect(resolveLeaveLoading(undefined, local).loadingPct).toBe(17.5);
+    const pay = (locationId: string) => adjustmentComponents({ id: 'a', lineId: 'l1', staffId: 's1', kind: 'leave', label: 'Annual leave paid', leaveTypeCode: 'AL', hours: 10, rate: 30 }, line({ awardName: retail, locationId }), local)
+      .filter((c) => c.stpCode === 'LeaveLoading').reduce((t, c) => t + c.amount, 0);
+    expect(pay('loc1')).toBe(60);
+    expect(pay('loc2')).toBe(52.5);
   });
 
   it('pays the higher of the loading or forgone penalties, never both', () => {
@@ -101,6 +115,14 @@ describe('activity statement', () => {
 });
 
 describe('payroll tax', () => {
+  it('takes a location state from the choice made here, then its address, then the business home state', () => {
+    const base = { ...ptax(), defaultState: 'NSW' as const };
+    expect(stateOfLine({ locationId: 'loc-1' }, base)).toBe('VIC');
+    expect(stateOfLine({ locationName: 'Melbourne CBD Centre' }, base)).toBe('VIC');
+    expect(stateOfLine({ locationId: 'loc-1' }, { ...base, locationStates: { 'loc-1': 'QLD' } })).toBe('QLD');
+    expect(stateOfLine({ locationId: 'unknown' }, base)).toBe('NSW');
+  });
+
   const nsw = () => payrollTaxSchedule('NSW', '2026-07-01', ptax());
   it('charges the general rate above the threshold', () => {
     expect(annualPayrollTax(nsw(), 2_000_000, 2_000_000)).toEqual({ deduction: 1_200_000, rate: 5.45, tax: 43_600 });
