@@ -15,4 +15,18 @@ export default defineConfig(({ mode }) => ({
       "@": path.resolve(__dirname, "./src"),
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        // Keep large authoring/export libraries out of the main application chunk.
+        // Vite's import-analysis parser fails on the combined minified bundle.
+        manualChunks(id) {
+          if (!id.includes("/node_modules/")) return;
+          if (/\/node_modules\/survey-[^/]+\//.test(id)) return "survey";
+          if (id.includes("/node_modules/xlsx/")) return "spreadsheet";
+          if (/\/node_modules\/jspdf(?:-autotable)?\//.test(id)) return "pdf";
+        },
+      },
+    },
+  },
 }));
